@@ -1165,6 +1165,7 @@ import cloud_ai_bridge
 cloud_ai_bridge.configure_utf8_stdio()
 cloud_ai_bridge.install_pyav19_compat_shim()
 AI_CFG = cloud_ai_bridge.read_stdin_payload()
+CLOUD_ONLY_DUBBING = bool(AI_CFG.get("cloud_only_dubbing"))  # 29/11/2026: Cloud-Only Dubbing toggle
 
 CREATE_NO_WINDOW = (0x08000000 | 0x00004000) if os.name == "nt" else 0
 
@@ -1352,6 +1353,11 @@ def localize_cues(cues, target_lang, bilingual_flag, p_start, p_end):
             else:
                 cc["text"] = tr
         return cloud_cues
+
+    if CLOUD_ONLY_DUBBING:
+        if not cloud_ai_bridge.is_cloud_ai_usable(AI_CFG):
+            raise RuntimeError("Cloud-only dubbing is ON but no cloud LLM key is configured. Add a key in Settings > Cloud AI, or turn off Cloud-Only Dubbing.")
+        raise RuntimeError("Cloud-only dubbing is ON and cloud translation failed. No local translation was used; the job stopped. Check your cloud provider / network and retry, or turn off Cloud-Only Dubbing.")
 
     print(f"PROGRESS:{p_start}:Translating {len(cues)} subtitle lines -> {target_lang.upper()}...", flush=True)
     trans_texts = translate_batch_offline(orig_texts, target_lang)
@@ -1560,6 +1566,7 @@ import cloud_ai_bridge
 cloud_ai_bridge.configure_utf8_stdio()
 cloud_ai_bridge.install_pyav19_compat_shim()
 AI_CFG = cloud_ai_bridge.read_stdin_payload()
+CLOUD_ONLY_DUBBING = bool(AI_CFG.get("cloud_only_dubbing"))  # 29/11/2026: Cloud-Only Dubbing toggle
 
 try:
     import cv2
@@ -1823,6 +1830,10 @@ try:
                     }
                     for idx, w in enumerate(tws)
                 ]
+        elif CLOUD_ONLY_DUBBING:
+            if not cloud_ai_bridge.is_cloud_ai_usable(AI_CFG):
+                raise RuntimeError("Cloud-only dubbing is ON but no cloud LLM key is configured. Add a key in Settings > Cloud AI, or turn off Cloud-Only Dubbing.")
+            raise RuntimeError("Cloud-only dubbing is ON and cloud translation failed. No local translation was used; the job stopped. Check your cloud provider / network and retry, or turn off Cloud-Only Dubbing.")
         else:
             tr_list = translate_batch_offline([s["text"] for s in segs], target_lang)
             for s, tr in zip(segs, tr_list):
@@ -2394,6 +2405,7 @@ import tts_provider
 cloud_ai_bridge.configure_utf8_stdio()
 cloud_ai_bridge.install_pyav19_compat_shim()
 AI_CFG = cloud_ai_bridge.read_stdin_payload()
+CLOUD_ONLY_DUBBING = bool(AI_CFG.get("cloud_only_dubbing"))  # 29/11/2026: Cloud-Only Dubbing toggle
 
 try:
     import cv2
@@ -2860,6 +2872,10 @@ try:
         segs = cloud_segs
         for s in segs:
             s["trans_text"] = (s.get("text") or "").strip()
+    elif CLOUD_ONLY_DUBBING:
+        if not cloud_ai_bridge.is_cloud_ai_usable(AI_CFG):
+            raise RuntimeError("Cloud-only dubbing is ON but no cloud LLM key is configured. Add a key in Settings > Cloud AI, or turn off Cloud-Only Dubbing.")
+        raise RuntimeError("Cloud-only dubbing is ON and cloud translation failed. No local translation was used; the job stopped. Check your cloud provider / network and retry, or turn off Cloud-Only Dubbing.")
     else:
         role_mode = analyze_kinship_context(segs, dub_context)
         trans_list = translate_batch_offline([s["text"] for s in segs], lang_code)
@@ -3259,6 +3275,7 @@ import cloud_ai_bridge
 cloud_ai_bridge.configure_utf8_stdio()
 cloud_ai_bridge.install_pyav19_compat_shim()
 AI_CFG = cloud_ai_bridge.read_stdin_payload()
+CLOUD_ONLY_DUBBING = bool(AI_CFG.get("cloud_only_dubbing"))  # 29/11/2026: Cloud-Only Dubbing toggle
 
 CREATE_NO_WINDOW = (0x08000000 | 0x00004000) if os.name == "nt" else 0
 
@@ -3666,6 +3683,10 @@ try:
             )
             if used_cloud and cloud_cues and len(cloud_cues) == len(cues):
                 cues = cloud_cues
+            elif CLOUD_ONLY_DUBBING:
+                if not cloud_ai_bridge.is_cloud_ai_usable(AI_CFG):
+                    raise RuntimeError("Cloud-only dubbing is ON but no cloud LLM key is configured. Add a key in Settings > Cloud AI, or turn off Cloud-Only Dubbing.")
+                raise RuntimeError("Cloud-only dubbing is ON and cloud translation failed. No local translation was used; the job stopped. Check your cloud provider / network and retry, or turn off Cloud-Only Dubbing.")
             else:
                 import concurrent.futures
                 _SLANG_PRE = [

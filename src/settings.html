@@ -558,7 +558,7 @@ main { flex:1; padding:8px 18px 18px 12px; overflow-y:auto; }
   <div id="titlebar" data-tauri-drag-region>
     <div style="display:flex; align-items:center; gap:8px;">
       <span id="title-text" data-i18n="settings_title">Settings</span>
-      <span id="app-version-badge" style="font-size: 10px; color: #5eead4; background: rgba(45,212,191,0.14); border: 1px solid rgba(45,212,191,0.35); padding: 1.5px 8px; border-radius: 999px; font-weight: 700; letter-spacing: 0.04em;">v1.0.7.0</span>
+      <span id="app-version-badge" style="font-size: 10px; color: #5eead4; background: rgba(45,212,191,0.14); border: 1px solid rgba(45,212,191,0.35); padding: 1.5px 8px; border-radius: 999px; font-weight: 700; letter-spacing: 0.04em;">v1.0.8.0</span>
     </div>
     <div style="display:flex; align-items:center; gap:10px;">
       <button type="button" id="btn-theme-toggle" class="theme-toggle-btn" title="Toggle Light / Dark Mode">
@@ -674,7 +674,7 @@ main { flex:1; padding:8px 18px 18px 12px; overflow-y:auto; }
         <div class="sidebar-status-card">
           <div class="sidebar-status-left">
             <span class="sidebar-status-dot"></span>
-            <span id="sidebar-version-badge-text">v1.0.7.0</span>
+            <span id="sidebar-version-badge-text">v1.0.8.0</span>
           </div>
           <div style="display:flex; align-items:center; gap:4px;">
             <button type="button" id="btn-check-updates" class="sidebar-action-btn" title="Check for Updates">
@@ -725,7 +725,7 @@ main { flex:1; padding:8px 18px 18px 12px; overflow-y:auto; }
                 <span>Pizza Converter Updates</span>
                 <span id="badge-update-status" style="font-size: 10px; font-weight: 700; background: rgba(56,189,248,0.12); color: #38bdf8; border: 1px solid rgba(56,189,248,0.3); padding: 1px 7px; border-radius: 999px;">Up to date</span>
               </div>
-              <div class="row-sub" id="update-status-desc">Installed: v1.0.7.0 · Distributed via Microsoft Store</div>
+              <div class="row-sub" id="update-status-desc">Installed: v1.0.8.0 · Distributed via Microsoft Store</div>
             </div>
             <div style="display: flex; align-items: center; gap: 8px;">
               <button class="btn-ghost" id="btn-manual-update-check" style="font-size: 11px; padding: 6px 12px; display: flex; align-items: center; gap: 6px; cursor: pointer;">
@@ -1246,6 +1246,16 @@ main { flex:1; padding:8px 18px 18px 12px; overflow-y:auto; }
                     </select>
                     <button class="toggle" id="tgl-ai-dub-burn-sub" aria-pressed="true"><span class="knob"></span></button>
                   </div>
+                </div>
+                <div class="row">
+                  <div>
+                    <div class="row-title row-title-flex">
+                      <span data-i18n="ai_dub_cloud_only_title">☁️ Cloud-Only Dubbing</span>
+                      <span class="pro-badge">PRO</span>
+                    </div>
+                    <div class="row-sub" data-i18n="ai_dub_cloud_only_sub">Translation + voice use cloud only (your BYOK keys). No local fallback — if cloud fails, dubbing stops with a clear error. Cloud usage is billed by your provider.</div>
+                  </div>
+                  <button class="toggle" id="tgl-ai-dub-cloud-only" aria-pressed="false"><span class="knob"></span></button>
                 </div>
               </div>
             </div>

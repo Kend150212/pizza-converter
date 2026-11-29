@@ -1,12 +1,12 @@
 {
-  "timestamp": "2026-11-09T01:15:08.120357+00:00",
+  "timestamp": "2026-11-29T16:05:24.041324+00:00",
   "overall_status": "PASSED",
-  "total_run": 91,
-  "total_passed": 91,
+  "total_run": 95,
+  "total_passed": 95,
   "total_failures": 0,
   "total_errors": 0,
   "total_skipped": 0,
-  "total_duration_sec": 0.681,
+  "total_duration_sec": 0.721,
   "tiers": [
     {
       "tier": 1,
@@ -17,7 +17,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "duration_sec": 0.163,
+      "duration_sec": 0.187,
       "failure_details": []
     },
     {
@@ -29,7 +29,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "duration_sec": 0.402,
+      "duration_sec": 0.386,
       "failure_details": []
     },
     {
@@ -41,7 +41,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "duration_sec": 0.101,
+      "duration_sec": 0.108,
       "failure_details": []
     },
     {
@@ -53,7 +53,19 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "duration_sec": 0.015,
+      "duration_sec": 0.014,
+      "failure_details": []
+    },
+    {
+      "tier": 5,
+      "name": "Cloud-Only Dubbing",
+      "status": "PASS",
+      "run": 4,
+      "passed": 4,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "duration_sec": 0.026,
       "failure_details": []
     }
   ]

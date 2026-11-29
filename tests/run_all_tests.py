@@ -24,6 +24,7 @@ from test_tier1_features import TestTier1FeatureCoverage
 from test_tier2_boundaries import TestTier2Boundaries
 from test_tier3_interactions import TestTier3Interactions
 from test_tier4_scenarios import TestTier4Scenarios
+from test_cloud_only_dubbing import TestCloudOnlyDubbing
 
 def run_suite(tiers=None, verbose=False, json_output=False):
     suite = unittest.TestSuite()
@@ -33,10 +34,11 @@ def run_suite(tiers=None, verbose=False, json_output=False):
         1: ("Tier 1: Feature Coverage", loader.loadTestsFromTestCase(TestTier1FeatureCoverage)),
         2: ("Tier 2: Boundary & Corner Cases", loader.loadTestsFromTestCase(TestTier2Boundaries)),
         3: ("Tier 3: Cross-Feature Interactions", loader.loadTestsFromTestCase(TestTier3Interactions)),
-        4: ("Tier 4: Real-World Scenarios", loader.loadTestsFromTestCase(TestTier4Scenarios))
+        4: ("Tier 4: Real-World Scenarios", loader.loadTestsFromTestCase(TestTier4Scenarios)),
+        5: ("Cloud-Only Dubbing", loader.loadTestsFromTestCase(TestCloudOnlyDubbing))
     }
 
-    selected_tiers = tiers if tiers else [1, 2, 3, 4]
+    selected_tiers = tiers if tiers else [1, 2, 3, 4, 5]
 
     print("\n" + "=" * 70)
     print("  PIZZA CONVERTER — 4-TIER REQUIREMENT-DRIVEN E2E TEST RUNNER")
@@ -127,7 +129,7 @@ def run_suite(tiers=None, verbose=False, json_output=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Pizza Converter 4-Tier Test Runner")
-    parser.add_argument("--tier", type=int, choices=[1, 2, 3, 4], help="Run only specific tier (1, 2, 3, or 4)")
+    parser.add_argument("--tier", type=int, choices=[1, 2, 3, 4, 5], help="Run only specific tier (1, 2, 3, 4) or 5 = Cloud-Only Dubbing")
     parser.add_argument("-v", "--verbose", action="store_true", help="Verbose test runner output")
     parser.add_argument("--json", action="store_true", help="Output summary in json")
 

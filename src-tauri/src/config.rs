@@ -77,6 +77,9 @@ pub struct AppConfig {
     /// Enable AI Video Dubbing slice on videos
     #[serde(default = "default_true")]
     pub ai_dubbing_enabled: bool,
+    /// Cloud-only dubbing (29/11/2026, Ken order): when true, translation + voice use cloud AI only, never local fallback
+    #[serde(default)]
+    pub ai_dubbing_cloud_only: bool,
     /// Dubbing context & kinship mode: "auto", "family", "review", "formal"
     #[serde(default = "default_dub_context")]
     pub ai_dub_context: String,
@@ -728,6 +731,7 @@ impl Default for AppConfig {
             ai_cap_lang: default_cap_lang(),
             ai_cap_emoji: true,
             ai_dubbing_enabled: true,
+            ai_dubbing_cloud_only: false,
             ai_dub_context: default_dub_context(),
             ai_dub_voice: default_dub_voice(),
             ai_dub_burn_sub: true,
@@ -1132,6 +1136,7 @@ pub fn set_ai_highlight_config(
     cap_lang: Option<String>,
     cap_emoji: Option<bool>,
     dubbing_enabled: Option<bool>,
+    dubbing_cloud_only: Option<bool>,
     dub_context: Option<String>,
     dub_voice: Option<String>,
     dub_burn_sub: Option<bool>,
@@ -1222,6 +1227,9 @@ pub fn set_ai_highlight_config(
     }
     if let Some(v) = dubbing_enabled {
         cfg.ai_dubbing_enabled = v;
+    }
+    if let Some(v) = dubbing_cloud_only {
+        cfg.ai_dubbing_cloud_only = v;
     }
     if let Some(v) = dub_context {
         cfg.ai_dub_context = v;

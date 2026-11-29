@@ -1093,6 +1093,8 @@ async function init() {
   if (tglCapEmoji) setToggle(tglCapEmoji, cfg.ai_cap_emoji !== false);
   const tglDub = document.getElementById('tgl-ai-dubbing');
   if (tglDub) setToggle(tglDub, cfg.ai_dubbing_enabled !== false);
+  const tglDubCloudOnly = document.getElementById('tgl-ai-dub-cloud-only');
+  if (tglDubCloudOnly) setToggle(tglDubCloudOnly, cfg.ai_dubbing_cloud_only === true);
   const selCtx = document.getElementById('sel-ai-dub-context');
   if (selCtx) selCtx.value = cfg.ai_dub_context || 'auto';
   window.LATEST_AI_CFG = cfg;
@@ -1625,7 +1627,7 @@ async function checkForAppUpdates(isManual = false) {
     if (lblManual) lblManual.textContent = 'Checking...';
   }
 
-  let localVer = '1.0.7.0';
+  let localVer = '1.0.8.0';
   const badge = document.getElementById('app-version-badge');
   if (badge && badge.textContent) {
     localVer = badge.textContent.replace(/^v/i, '').trim();
@@ -1762,6 +1764,28 @@ setTimeout(() => {
       const on = el.getAttribute('aria-pressed') !== 'true';
       const c = await invoke('set_ai_highlight_config', { dubbingEnabled: on });
       setToggle(el, c.ai_dubbing_enabled);
+    });
+  }
+  const tglDubCloudOnlyEl = document.getElementById('tgl-ai-dub-cloud-only');
+  if (tglDubCloudOnlyEl) {
+    tglDubCloudOnlyEl.addEventListener('click', async (e) => {
+      const el = e.currentTarget;
+      const on = el.getAttribute('aria-pressed') !== 'true';
+      if (on) {
+        // 29/11/2026: warn immediately when no cloud key exists - cloud-only would fail every job.
+        try {
+          const st = await invoke('cloud_ai_get_state');
+          const provs = (st && st.providers) || {};
+          const hasCloudKey = ['elevenlabs', 'openai', 'gemini'].some((p) => provs[p] && provs[p].has_key);
+          if (!hasCloudKey) {
+            alert('No cloud API key configured - add an ElevenLabs, OpenAI or Gemini key in Cloud AI settings, or dubbing will fail. Cloud-Only Dubbing was still turned on.');
+          }
+        } catch (err) {
+          console.warn('cloud_ai_get_state check for cloud-only toggle:', err);
+        }
+      }
+      const c = await invoke('set_ai_highlight_config', { dubbingCloudOnly: on });
+      setToggle(el, c.ai_dubbing_cloud_only === true);
     });
   }
   const selDubCtx = document.getElementById('sel-ai-dub-context');

@@ -1,0 +1,5 @@
+What's new in 1.0.8.0
+
+Cloud-Only Dubbing: a new toggle in Settings, AI Studio, AI Video Dubbing. Turn it on and translation plus voice use cloud AI only, with your own API keys. If cloud fails or no key is set, dubbing stops with a clear message instead of quietly falling back to local voices. Off by default.
+
+Also in this update: a cleaner, minimalist Apple-style interface with a high-contrast Light Mode and a new Studio White theme for the radial wheel; a persistent task queue that resumes after a crash, with Stop, Cancel and Resume controls; a full-page Running Tasks view; a faster, stall-resistant downloader; Smart-cut, which turns a script and footage into a voiceover and a CapCut draft; and faster dubbing with parallel voice synthesis.

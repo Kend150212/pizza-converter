@@ -88,6 +88,13 @@ patch_pyav19_compat()
 
 _CACHED_STDIN_PAYLOAD: Optional[Dict[str, Any]] = None
 
+# Last cloud TTS provider error, for Cloud-Only Dubbing diagnostics (29/11/2026).
+# Diagnostic detail only — never used for control flow. Reset at the start of
+# every synthesize_cue_or_text call (note: dubbing synthesizes cues on several
+# threads, so a concurrent cue may overwrite it; the message stays truthful
+# because all cues of one job share the same keys/providers).
+_LAST_CLOUD_TTS_ERROR: Optional[str] = None
+
 
 def read_stdin_ai_payload() -> Dict[str, Any]:
     """Non-blockingly read optional JSON payload piped from Rust via ChildStdin."""
@@ -1107,6 +1114,8 @@ def _try_elevenlabs_tts(
                 f.write(audio_bytes)
             return mp3_tmp
     except Exception as e:
+        global _LAST_CLOUD_TTS_ERROR
+        _LAST_CLOUD_TTS_ERROR = f"elevenlabs: {e}"
         sys.stderr.write(f"[WARN] ElevenLabs TTS request failed: {e}\n")
     return None
 
@@ -1151,6 +1160,8 @@ def _try_openai_tts(
                     f.write(wav_bytes)
                 return wav_tmp
         except Exception as e:
+            global _LAST_CLOUD_TTS_ERROR
+            _LAST_CLOUD_TTS_ERROR = f"openai ({model_name}): {e}"
             sys.stderr.write(f"[DEBUG] OpenAI TTS ({model_name}) fallback: {e}\n")
     return None
 
@@ -1201,6 +1212,8 @@ def _try_gemini_tts(
                         wf.writeframes(pcm_bytes)
                     return wav_tmp
     except Exception as e:
+        global _LAST_CLOUD_TTS_ERROR
+        _LAST_CLOUD_TTS_ERROR = f"gemini: {e}"
         sys.stderr.write(f"[DEBUG] Gemini Native TTS fallback: {e}\n")
     return None
 
@@ -1318,6 +1331,8 @@ def synthesize_cue_or_text(
     engine_used = "edge_tts"
     voice_used = resolved["edge_voice"]
     is_true_neural_timbre = False  # When True, NEVER apply fallback NamMinh EQ morphing!
+    global _LAST_CLOUD_TTS_ERROR
+    _LAST_CLOUD_TTS_ERROR = None  # fresh diagnostic for this cue (29/11/2026)
 
     # --- Tier 1: Cloud TTS & Multilingual Instant Voice Cloning ---
     cloud_ovr = resolved.get("cloud_override")
@@ -1349,6 +1364,23 @@ def synthesize_cue_or_text(
             engine_used = "elevenlabs"
             voice_used = f"ElevenLabs ({resolved['name']})"
             is_true_neural_timbre = True
+
+    # --- Cloud-Only Dubbing gate (29/11/2026, Ken order) ---
+    # When ON, translation + voice must come from cloud only. If Tier 1 cloud
+    # produced no audio, STOP here: never fall through to local VieNeu,
+    # the `tts_provider` cloud retry, or Tier 3 Edge-TTS.
+    if bool(cfg.get("cloud_only_dubbing")) and raw_source is None:
+        if not eleven_key and not openai_key and not gemini_key:
+            raise RuntimeError(
+                "Cloud-only dubbing is ON but no ElevenLabs/OpenAI/Gemini API key is configured. "
+                "Add a key in Settings > Cloud AI, or turn off Cloud-Only Dubbing."
+            )
+        detail = _LAST_CLOUD_TTS_ERROR or "no cloud TTS audio was produced for this voice"
+        raise RuntimeError(
+            "Cloud-only dubbing is ON and cloud TTS failed "
+            f"({detail}). No local voice was used; dubbing stopped. "
+            "Check your cloud key / network and retry, or turn off Cloud-Only Dubbing."
+        )
 
     # --- Tier 2: Local 48kHz Zero-Shot Neural TTS (`VieNeu-TTS v3 Turbo`, STRICTLY `lc == "vi"`) ---
     if raw_source is None and lc == "vi":
@@ -1543,6 +1575,10 @@ def synthesize_document_audiobook(
     progress_cb: Optional[Callable[[int, str], None]] = None,
 ) -> Dict[str, Any]:
     """Synthesize long-form documents into seamless 48kHz audiobooks supporting Clones, VieNeu & Cloud TTS."""
+    # 29/11/2026: Cloud-Only Dubbing applies to dubbing only — audiobooks keep
+    # the classic Cloud -> VieNeu -> Edge-TTS fallback chain unchanged.
+    if isinstance(ai_cfg, dict) and ai_cfg.get("cloud_only_dubbing"):
+        ai_cfg = {**ai_cfg, "cloud_only_dubbing": False}
     ff = find_system_ffmpeg(ffmpeg_bin)
     chunks = _chunk_text_paragraphs(text, max_chars=1350)
     if not chunks:
@@ -1943,6 +1979,22 @@ def render_studio_dubbing_mix(
             if progress_cb and (done_cnt % 3 == 0 or done_cnt == total_cues):
                 pct = 46 + int((done_cnt / max(1, total_cues)) * 32)
                 progress_cb(pct, f"Synthesized studio voice cue {done_cnt}/{total_cues}...")
+
+    # Cloud-Only Dubbing (29/11/2026): per-cue synthesis errors are swallowed
+    # in _synth_worker above, so enforce the abort here — never ship a dubbed
+    # video with silent cues when the user asked for cloud only.
+    if bool(cfg.get("cloud_only_dubbing")):
+        failed_cues = [
+            idx for idx, s in enumerate(segs)
+            if not s.get("cue_wav_48k") or not os.path.isfile(s["cue_wav_48k"])
+        ]
+        if failed_cues:
+            raise RuntimeError(
+                "Cloud-only dubbing is ON and cloud TTS failed for "
+                f"{len(failed_cues)} of {total_cues} cue(s) (first failed cue #{failed_cues[0] + 1}). "
+                "No local voice was used; dubbing stopped. "
+                "Check your cloud key / network and retry, or turn off Cloud-Only Dubbing."
+            )
 
     # Elastic Slot Borrowing + Formant-Preserving Time-Fit (`rubberband` <= 1.28x, ZERO mid-word truncation)
     if progress_cb:
