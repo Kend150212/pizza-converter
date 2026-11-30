@@ -7579,6 +7579,8 @@ function clearIqiyiEpisodeList() {
   if (card) card.classList.add('hidden');
   const list = document.getElementById('videodl-iqiyi-list');
   if (list) list.innerHTML = '';
+  const countEl = document.getElementById('videodl-iqiyi-count');
+  if (countEl) countEl.textContent = '';
 }
 
 function scheduleIqiyiList(url) {
@@ -7613,12 +7615,76 @@ async function listIqiyiEpisodes(url) {
           ? '<span class="cai-status-pill err">VIP — login required</span>'
           : '<span class="cai-status-pill ok">Free</span>';
         const title = String(e.title || ('Episode ' + e.index)).replace(/</g, '&lt;');
-        return `<div class="row" style="padding:6px 0; border-top:1px solid rgba(255,255,255,.06);"><span style="min-width:28px; font-weight:700;">${e.index}</span><span style="flex:1;">${title}</span>${tag}</div>`;
+        // 30/11/2026 — 1.0.8.2: episode picker — free episodes checked by
+        // default, VIP episodes disabled (labelled, skipped, never retried).
+        const safeUrl = String(e.url || '').replace(/"/g, '&quot;');
+        const check = e.vip
+          ? '<input type="checkbox" disabled title="VIP — login required">'
+          : `<input type="checkbox" class="iqiyi-ep-check" data-url="${safeUrl}" checked>`;
+        return `<div class="row" style="padding:6px 0; border-top:1px solid rgba(255,255,255,.06);">${check}<span style="min-width:28px; font-weight:700;">${e.index}</span><span style="flex:1;">${title}</span>${tag}</div>`;
       }).join('');
+      updateIqiyiCount();
     }
   } catch (err) {
     if (seq !== iqiyiListSeq) return;
     if (summary) summary.textContent = 'Could not list episodes: ' + err;
+  }
+}
+
+// --- iQIYI episode picker actions (30/11/2026 — 1.0.8.2) ---
+function getCheckedIqiyiUrls() {
+  return Array.from(document.querySelectorAll('.iqiyi-ep-check:checked'))
+    .map(cb => cb.getAttribute('data-url'))
+    .filter(Boolean);
+}
+
+function updateIqiyiCount() {
+  const countEl = document.getElementById('videodl-iqiyi-count');
+  if (!countEl) return;
+  const free = iqiyiEpisodes.filter(e => !e.vip).length;
+  const checked = getCheckedIqiyiUrls().length;
+  countEl.textContent = iqiyiEpisodes.length ? `${checked} of ${free} free selected` : '';
+}
+
+async function startIqiyiBatch(urls) {
+  const summary = document.getElementById('videodl-iqiyi-summary');
+  if (!urls || urls.length === 0) {
+    if (summary) summary.textContent = 'Select at least one free episode first.';
+    return;
+  }
+  const qualitySelect = document.getElementById('videodl-quality-preset');
+  const quality = qualitySelect ? qualitySelect.value : 'best';
+  const outDisplay = document.getElementById('videodl-output-dir-display');
+  let targetDir = outDisplay ? outDisplay.textContent.trim() : null;
+  if (!targetDir || targetDir === 'Downloads/Pizza-Converter') targetDir = null;
+  const tglSub = document.getElementById('tgl-videodl-embed-subtitles');
+  const embedSubtitles = (tglSub && tglSub.getAttribute('aria-pressed') === 'true') || quality === 'subtitles';
+  try {
+    const taskIds = await invoke('video_dl_start_iqiyi_episodes', {
+      episodeUrls: urls,
+      quality: quality,
+      target_dir: targetDir,
+      embed_subtitles: embedSubtitles
+    });
+    const byUrl = new Map(iqiyiEpisodes.map(e => [e.url, e]));
+    (taskIds || []).forEach((taskId, i) => {
+      const ep = byUrl.get(urls[i]);
+      updateActiveDlCard({
+        task_id: taskId,
+        url: urls[i],
+        status: 'downloading',
+        percent: 0,
+        speed: '0 KiB/s',
+        eta: '--:--',
+        downloaded_bytes: 0,
+        total_bytes: 0,
+        title: ep ? (`EP${ep.index} \u2014 ${ep.title}`) : urls[i],
+        stage: 'Initializing'
+      });
+    });
+    if (summary) summary.textContent = `Started ${taskIds.length} episode download(s). VIP episodes were skipped.`;
+  } catch (err) {
+    if (summary) summary.textContent = 'Could not start episode downloads: ' + err;
   }
 }
 
@@ -8115,6 +8181,22 @@ function bindVideoDownloaderEvents() {
         return;
       }
 
+      // 30/11/2026 — 1.0.8.2: when an iQIYI album episode list is showing,
+      // the main button downloads the checked episodes instead of the
+      // whole album (VIP episodes are skipped, never retried).
+      if (iqiyiEpisodes.length > 0) {
+        btnStart.disabled = true;
+        const startLblEarly = document.getElementById('btn-videodl-start-label');
+        if (startLblEarly) startLblEarly.textContent = 'Starting Download...';
+        try {
+          await startIqiyiBatch(getCheckedIqiyiUrls());
+        } finally {
+          btnStart.disabled = false;
+          if (startLblEarly) startLblEarly.textContent = 'Download Video';
+        }
+        return;
+      }
+
       const qualitySelect = document.getElementById('videodl-quality-preset');
       const quality = qualitySelect ? qualitySelect.value : 'best';
 
@@ -8176,6 +8258,26 @@ function bindVideoDownloaderEvents() {
         if (startLbl) startLbl.textContent = 'Download Video';
       }
     });
+  }
+
+  // iQIYI episode picker actions (30/11/2026 — 1.0.8.2)
+  const btnIqiyiAllFree = document.getElementById('btn-videodl-iqiyi-all-free');
+  if (btnIqiyiAllFree) {
+    btnIqiyiAllFree.addEventListener('click', async () => {
+      document.querySelectorAll('.iqiyi-ep-check').forEach(cb => { cb.checked = true; });
+      updateIqiyiCount();
+      await startIqiyiBatch(iqiyiEpisodes.filter(e => !e.vip).map(e => e.url));
+    });
+  }
+  const btnIqiyiSelected = document.getElementById('btn-videodl-iqiyi-selected');
+  if (btnIqiyiSelected) {
+    btnIqiyiSelected.addEventListener('click', async () => {
+      await startIqiyiBatch(getCheckedIqiyiUrls());
+    });
+  }
+  const iqiyiListEl = document.getElementById('videodl-iqiyi-list');
+  if (iqiyiListEl) {
+    iqiyiListEl.addEventListener('change', () => updateIqiyiCount());
   }
 
   // Subtitle Toggle

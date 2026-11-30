@@ -2,6 +2,20 @@
 
 All notable changes to Pizza Converter. Format: date, what changed, why (short).
 
+## [1.0.8.2] - 2026-11-30
+
+### Fixed
+- iQIYI "PhantomJS is required" at runtime (Ken bug report 30/11/2026 10:30 ET — 1.0.8.1 failed every iq.com download although phantomjs.exe ships with the app). ROOT CAUSE, proven by experiment on the PC: a binary inside `C:\Program Files\WindowsApps\...` is READABLE but Windows denies EXECUTION to any process that does not carry the package identity ("Access is denied"). yt-dlp runs as a plain child of the app, so it could never run the packaged PhantomJS — yt-dlp reported "PhantomJS not found" and the download failed (reproduced: yt-dlp with the WindowsApps dir on PATH fails with "PhantomJS not found", with the repo `tools/` dir on PATH it lists formats 240P–720P). Fix: the app now copies the bundled PhantomJS once into `%LOCALAPPDATA%\Pizza Converter\bin\phantomjs.exe` (a normal folder child processes CAN execute from) and hands yt-dlp THAT directory; the copy is reused when its size already matches. Resolution is also multi-source now (env override, current_exe dir, WindowsApps package glob, app-data bin, PATH) and every yt-dlp spawn goes through the single choke point `create_ytdlp_command` (no bare spawn remains — guarded by a test). The misleading "please update to the latest version" error now names the directories actually checked and the real remedy. A startup + per-call diagnostic log (`%TEMP%\pizza-phantomjs-diag.log`) records current_exe, resolved path, effective (executable) path and `phantomjs --version`.
+- iQIYI episode picker was Settings-only (Ken couldn't find where to pick episodes). The picker is now in the main flow too: pasting an iq.com album link in Quick Download (Ctrl+Shift+V) or the main downloader auto-lists all episodes (count + title + FREE/VIP tag) with a checkbox per free episode, "Download all free episodes" and "Download selected" buttons; a single-episode (/play/) link downloads that episode directly. VIP episodes are labelled "VIP — login required", their checkboxes are disabled, and they are skipped on batch download — never retried, never shown as an error.
+
+### Added
+- Hidden self-test flag `--pizza-diagnose-iqiyi [album-url]`: runs the real iQIYI list code path (flat-playlist + per-episode probes) with no window and writes `%TEMP%\pizza-diagnose-iqiyi.json` — proves the installed binary end to end (1.0.8.1's E2E used a repo copy and missed the runtime bug).
+
+### Tests
+- Python suite: 114/114 pass (2026-11-30) — 110 existing + 4 new iQIYI (batch selection rules, no-bare-yt-dlp-spawn guard, phantomjs-in-dir mirror, runtime-copy rule).
+- Rust: cargo test --release (src-tauri package): 72/72 pass (lib 37 incl. 6 new iQIYI tests, hotkey 9, quick download 8, video downloader 18). Workspace-root run stops at crates/engine lib: 8 pre-existing failures — stale Pro-gating tests vs the current Free matrix on HEAD; engine code untouched by this change, fix needs a product decision on the Free/Pro matrix, out of scope here.
+- Live verification on the installed 1.0.8.2 binary (2026-11-30 ~11:35 ET): app installed (Get-AppxPackage 1.0.8.2, Status Ok, new process PID 80048); the installed app's startup diagnostic log shows resolved `...\WindowsApps\...\phantomjs.exe` version 2.1.1 and effective `%LOCALAPPDATA%\Pizza Converter\bin\phantomjs.exe` version 2.1.1 (runtime copy 18,587,648 bytes); `--pizza-diagnose-iqiyi` on the installed binary exits 0 with ok:true, 28 episodes, probed 6, free 5, vip 1 — EP1–EP5 FREE, EP6 VIP, the verified boundary; yt-dlp with only the runtime-copy dir on PATH lists EP1 formats 240P–720P (exit 0).
+
 ## [1.0.8.1] - 2026-11-30
 
 ### Added

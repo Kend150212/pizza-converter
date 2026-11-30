@@ -521,10 +521,140 @@ fn get_binary_version(path: &Path, arg: &str) -> Option<String> {
     None
 }
 
+/// Check one directory for a PhantomJS binary (bundled layout: next to the
+/// app executable). Pure helper — unit-testable without the real install.
+/// 30/11/2026 — 1.0.8.2: extracted from `find_phantomjs` so the resolve rule
+/// can be tested against a temp dir (the 1.0.8.1 bug was a resolve that
+/// silently returned None at runtime although the file ships with the app).
+pub fn find_phantomjs_in_dir(dir: &Path) -> Option<PathBuf> {
+    for name in ["phantomjs.exe", "phantomjs"] {
+        let p = dir.join(name);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// MSIX install-directory search (Windows only):
+/// `C:\Program Files\WindowsApps\Neeflow.Pizza-Converter_<ver>_x64__<pub>`.
+/// 30/11/2026 — 1.0.8.2: extra resolve source for the packaged app, in case
+/// `current_exe()` ever reports a different location at runtime.
+#[cfg(windows)]
+fn find_phantomjs_in_windows_apps() -> Option<PathBuf> {
+    let program_files = std::env::var("ProgramFiles")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from(r"C:\Program Files"));
+    let root = program_files.join("WindowsApps");
+    let entries = std::fs::read_dir(&root).ok()?;
+    for entry in entries.flatten() {
+        if entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with("Neeflow.Pizza-Converter_")
+        {
+            if let Some(p) = find_phantomjs_in_dir(&entry.path()) {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+/// Short human-readable summary of where PhantomJS was searched, for error
+/// messages. 30/11/2026 — 1.0.8.2: replaces the misleading "please update
+/// to the latest version" (Ken hit the 1.0.8.1 error while ALREADY on the
+/// latest version).
+pub fn phantomjs_search_summary() -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            parts.push(format!("app folder {}", dir.display()));
+        }
+    }
+    #[cfg(windows)]
+    parts.push("WindowsApps package folders".to_string());
+    if let Some(local_data) = dirs::data_local_dir() {
+        parts.push(format!(
+            "{}",
+            local_data.join("Pizza Converter").join("bin").display()
+        ));
+    }
+    parts.push("system PATH".to_string());
+    parts.join("; ")
+}
+
+/// Append a PhantomJS resolution diagnostic block to
+/// `%TEMP%\pizza-phantomjs-diag.log` (best-effort, never panics).
+/// 30/11/2026 — 1.0.8.2 root-cause probe: 1.0.8.1 reported "PhantomJS not
+/// found" at runtime although phantomjs.exe ships next to the app exe.
+/// This log shows what the REAL installed process sees (current_exe, every
+/// candidate, resolve result, `phantomjs --version`), so the next failure
+/// can be diagnosed from the log instead of guessed at.
+pub fn log_phantomjs_diagnostic(context: &str) {
+    let mut out = String::new();
+    out.push_str(&format!(
+        "--- phantomjs diag [{context}] {} ---\n",
+        current_iso_timestamp()
+    ));
+    match std::env::current_exe() {
+        Ok(exe) => {
+            out.push_str(&format!("current_exe={}\n", exe.display()));
+            if let Some(dir) = exe.parent() {
+                out.push_str(&format!(
+                    "exe_dir={} phantomjs.exe is_file={}\n",
+                    dir.display(),
+                    dir.join("phantomjs.exe").is_file()
+                ));
+            }
+        }
+        Err(e) => out.push_str(&format!("current_exe ERR: {e}\n")),
+    }
+    #[cfg(windows)]
+    {
+        match find_phantomjs_in_windows_apps() {
+            Some(p) => out.push_str(&format!("windowsapps={}\n", p.display())),
+            None => out.push_str("windowsapps=NONE\n"),
+        }
+    }
+    match find_phantomjs() {
+        Some(p) => {
+            out.push_str(&format!("resolved={}\n", p.display()));
+            let ver = get_binary_version(&p, "--version").unwrap_or_default();
+            out.push_str(&format!("version={ver}\n"));
+        }
+        None => out.push_str("resolved=NONE\n"),
+    }
+    // 30/11/2026 — 1.0.8.2: the path yt-dlp actually executes (runtime copy
+    // outside WindowsApps). Calling this here also warms the copy at startup.
+    match ensure_phantomjs_executable() {
+        Some(p) => {
+            out.push_str(&format!("effective={}\n", p.display()));
+            let ver = get_binary_version(&p, "--version").unwrap_or_default();
+            out.push_str(&format!("effective_version={ver}\n"));
+        }
+        None => out.push_str("effective=NONE\n"),
+    }
+    out.push_str(&format!("search={}\n", phantomjs_search_summary()));
+    let log_path = std::env::temp_dir().join("pizza-phantomjs-diag.log");
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)
+    {
+        use std::io::Write;
+        let _ = f.write_all(out.as_bytes());
+    }
+}
+
 /// Locate `phantomjs` (required by yt-dlp's iQIYI extractor to run the
 /// signature JavaScript that turns an iq.com page into a real stream URL).
 /// Mirrors `find_aria2c`. 30/11/2026: PhantomJS 2.1.1 ships bundled with the
 /// app (`tools/phantomjs.exe` -> installed next to `pizza-converter.exe`).
+/// 30/11/2026 — 1.0.8.2: 1.0.8.1 relied on the current_exe step alone and it
+/// silently missed at runtime; resolution now tries every known location
+/// (current_exe dir, MSIX WindowsApps glob, app-data bin, PATH) and every
+/// call site logs to %TEMP%\pizza-phantomjs-diag.log for diagnosis.
 pub fn find_phantomjs() -> Option<PathBuf> {
     // 1. Explicit environment variable override
     if let Ok(p) = std::env::var("PIE_PHANTOMJS") {
@@ -537,11 +667,8 @@ pub fn find_phantomjs() -> Option<PathBuf> {
     // 2. Application executable directory (bundled copy)
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            for name in ["phantomjs", "phantomjs.exe"] {
-                let p = dir.join(name);
-                if p.is_file() {
-                    return Some(p);
-                }
+            if let Some(p) = find_phantomjs_in_dir(dir) {
+                return Some(p);
             }
             if let Some(contents) = dir.parent() {
                 let res = contents.join("Resources").join("phantomjs");
@@ -552,7 +679,15 @@ pub fn find_phantomjs() -> Option<PathBuf> {
         }
     }
 
-    // 3. Application Data bin directory (app-managed helper binaries)
+    // 3. MSIX install directory (WindowsApps glob) — packaged-app fallback.
+    #[cfg(windows)]
+    {
+        if let Some(p) = find_phantomjs_in_windows_apps() {
+            return Some(p);
+        }
+    }
+
+    // 4. Application Data bin directory (app-managed helper binaries)
     if let Some(local_data) = dirs::data_local_dir() {
         for app_folder in ["NeelFlow.PizzaConverter", "Pizza-Converter", "pizza-converter", "Pizza Converter"] {
             let p = local_data.join(app_folder).join("bin").join(if cfg!(windows) { "phantomjs.exe" } else { "phantomjs" });
@@ -562,7 +697,7 @@ pub fn find_phantomjs() -> Option<PathBuf> {
         }
     }
 
-    // 4. System PATH search
+    // 5. System PATH search
     if let Some(paths) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&paths) {
             for name in ["phantomjs", "phantomjs.exe"] {
@@ -577,31 +712,125 @@ pub fn find_phantomjs() -> Option<PathBuf> {
     None
 }
 
-/// Prepend `dirs` to the child process PATH (yt-dlp finds PhantomJS via PATH;
-/// aria2c is resolved the same way). 30/11/2026 — iQIYI integration.
-pub fn prepend_dirs_to_child_path(cmd: &mut std::process::Command, dirs: &[PathBuf]) {
+/// Copy of PhantomJS that yt-dlp (a plain child process) can execute.
+/// 30/11/2026 — 1.0.8.2 ROOT CAUSE, proven by experiment on the PC:
+/// a PhantomJS binary inside `C:\Program Files\WindowsApps\...` is
+/// READABLE (metadata + bytes) but Windows denies EXECUTION to any process
+/// that does not carry the package identity ("Access is denied"). yt-dlp
+/// runs as a plain child of the app, so it can never run the packaged copy
+/// — yt-dlp then reports "PhantomJS not found" and every iq.com download
+/// fails even though the file ships with the app (the 1.0.8.1 bug Ken
+/// reported 10:30 ET 30/11). Fix: copy the bundled binary once into the
+/// app's own data dir (`%LOCALAPPDATA%\Pizza Converter\bin\phantomjs.exe`,
+/// a normal folder child processes CAN execute from) and hand yt-dlp THAT
+/// directory. The copy is reused when its size already matches the source.
+#[cfg(windows)]
+fn is_in_windows_apps(path: &Path) -> bool {
+    path.components().any(|c| {
+        c.as_os_str()
+            .to_string_lossy()
+            .eq_ignore_ascii_case("WindowsApps")
+    })
+}
+
+/// Copy `src` to `dest_dir/phantomjs.exe` when missing or size-mismatched.
+/// Pure file operation — unit-testable with temp dirs.
+#[cfg(windows)]
+pub fn copy_phantomjs_for_runtime(src: &Path, dest_dir: &Path) -> Option<PathBuf> {
+    let dest = dest_dir.join("phantomjs.exe");
+    let need_copy = match (std::fs::metadata(src), std::fs::metadata(&dest)) {
+        (Ok(s), Ok(d)) => s.len() != d.len(),
+        (Ok(_), Err(_)) => true,
+        _ => false,
+    };
+    if need_copy {
+        if std::fs::create_dir_all(dest_dir).is_err() {
+            return None;
+        }
+        if std::fs::copy(src, &dest).is_err() {
+            return None;
+        }
+    }
+    if dest.is_file() {
+        Some(dest)
+    } else {
+        None
+    }
+}
+
+/// Resolve PhantomJS to a path yt-dlp can actually execute. Returns the
+/// located binary unchanged when it already lives outside WindowsApps
+/// (dev/repo layouts, PATH installs); when it lives inside WindowsApps,
+/// returns the runtime copy in `%LOCALAPPDATA%\Pizza Converter\bin`.
+/// Falls back to the located path itself when the copy is unavailable, so
+/// behaviour is never worse than before.
+pub fn ensure_phantomjs_executable() -> Option<PathBuf> {
+    let resolved = find_phantomjs()?;
+    #[cfg(windows)]
+    {
+        if is_in_windows_apps(&resolved) {
+            if let Some(local_data) = dirs::data_local_dir() {
+                let dest_dir = local_data.join("Pizza Converter").join("bin");
+                if let Some(copied) = copy_phantomjs_for_runtime(&resolved, &dest_dir) {
+                    return Some(copied);
+                }
+            }
+        }
+    }
+    Some(resolved)
+}
+
+/// Compute the child-process PATH for a yt-dlp invocation: the current PATH
+/// with `extra_dirs` prepended (yt-dlp finds PhantomJS/aria2c via PATH).
+/// Pure helper — unit-testable. 30/11/2026 — 1.0.8.2.
+pub fn child_path_with_dirs(extra_dirs: &[PathBuf]) -> std::ffi::OsString {
     let cur_path = std::env::var_os("PATH").unwrap_or_default();
     let mut joined = std::env::split_paths(&cur_path).collect::<Vec<_>>();
-    for d in dirs.iter().rev() {
+    for d in extra_dirs.iter().rev() {
         if !d.as_os_str().is_empty() && !joined.contains(d) {
             joined.insert(0, d.clone());
         }
     }
-    if let Ok(new_path) = std::env::join_paths(joined) {
-        cmd.env("PATH", new_path);
-    }
+    std::env::join_paths(joined).unwrap_or(cur_path)
+}
+
+/// Prepend `dirs` to the child process PATH (yt-dlp finds PhantomJS via PATH;
+/// aria2c is resolved the same way). 30/11/2026 — iQIYI integration.
+pub fn prepend_dirs_to_child_path(cmd: &mut std::process::Command, dirs: &[PathBuf]) {
+    cmd.env("PATH", child_path_with_dirs(dirs));
 }
 
 /// Build a yt-dlp command with the bundled PhantomJS discoverable on PATH.
 /// Use for EVERY yt-dlp invocation so iq.com links work anywhere in the app.
-pub fn create_ytdlp_command(ytdlp_bin: &Path) -> std::process::Command {
+/// 30/11/2026 — 1.0.8.2: the 1.0.8.1 download thread built its command by
+/// hand (`create_command` + manual prepend) and missed PhantomJS at runtime;
+/// every spawn site now goes through this one choke point. `extra_dirs`
+/// (e.g. the aria2c dir) are prepended together with the PhantomJS dir in a
+/// SINGLE PATH assignment — never prepend twice, a second call would
+/// recompute from the process PATH and drop the first.
+pub fn create_ytdlp_command_with_dirs(
+    ytdlp_bin: &Path,
+    extra_dirs: &[PathBuf],
+) -> std::process::Command {
     let mut cmd = create_command(ytdlp_bin);
-    if let Some(ph) = find_phantomjs() {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    // 30/11/2026 — 1.0.8.2: hand yt-dlp the EXECUTABLE copy (runtime copy
+    // outside WindowsApps), never the packaged path yt-dlp cannot execute.
+    let phantomjs_path = ensure_phantomjs_executable().or_else(find_phantomjs);
+    if let Some(ph) = phantomjs_path {
         if let Some(parent) = ph.parent() {
-            prepend_dirs_to_child_path(&mut cmd, &[parent.to_path_buf()]);
+            dirs.push(parent.to_path_buf());
         }
     }
+    dirs.extend(extra_dirs.iter().cloned());
+    if !dirs.is_empty() {
+        prepend_dirs_to_child_path(&mut cmd, &dirs);
+    }
     cmd
+}
+
+pub fn create_ytdlp_command(ytdlp_bin: &Path) -> std::process::Command {
+    create_ytdlp_command_with_dirs(ytdlp_bin, &[])
 }
 
 // ---------------------------------------------------------------------------
@@ -621,6 +850,9 @@ pub async fn video_dl_check_env(app: AppHandle) -> Result<VideoDlEnvStatus, Stri
     // surfacing yt-dlp's cryptic "PhantomJS not found" error.
     let phantomjs_path = find_phantomjs();
     let phantomjs_version = phantomjs_path.as_deref().and_then(|p| get_binary_version(p, "--version"));
+    // 30/11/2026 — 1.0.8.2: log the resolve the Settings UI shows, so the
+    // pill state can be verified from %TEMP%\pizza-phantomjs-diag.log.
+    log_phantomjs_diagnostic("env-check");
 
     let cfg = crate::config::load(&app);
     let default_dir = if !cfg.video_dl_output_dir.trim().is_empty() {
@@ -1316,11 +1548,14 @@ pub async fn video_dl_list_iqiyi_episodes(url: String) -> Result<Vec<IqiyiEpisod
     let ytdlp_bin = find_ytdlp().ok_or_else(|| {
         "yt-dlp executable was not found. Please install it using winget (Windows) or brew (macOS).".to_string()
     })?;
+    // 30/11/2026 — 1.0.8.2: never blame the user's version — 1.0.8.1 shipped
+    // PhantomJS yet still hit this at runtime. Name the checked locations.
+    log_phantomjs_diagnostic("list-iqiyi");
     if find_phantomjs().is_none() {
-        return Err(
-            "PhantomJS is required to list iQIYI episodes (yt-dlp needs it to read iq.com). It ships with Pizza Converter — please update to the latest version."
-                .to_string(),
-        );
+        return Err(format!(
+            "PhantomJS is required to list iQIYI episodes (yt-dlp needs it to read iq.com). Not found in: {}. Reinstall Pizza Converter 1.0.8.2 or later, or place phantomjs.exe next to pizza-converter.exe.",
+            phantomjs_search_summary()
+        ));
     }
     let ytdlp_for_list = ytdlp_bin.clone();
     let url_for_list = url.clone();
@@ -1364,6 +1599,166 @@ pub async fn video_dl_list_iqiyi_episodes(url: String) -> Result<Vec<IqiyiEpisod
         }
     });
     Ok(episodes)
+}
+
+/// Keep only downloadable iQIYI single-episode URLs from a picker selection:
+/// iq.com /play/ links only (album links, other platforms and blanks are
+/// dropped), capped at 64. Pure helper — unit-testable. 30/11/2026 — 1.0.8.2.
+pub fn filter_iqiyi_episode_urls(urls: Vec<String>) -> Vec<String> {
+    urls.into_iter()
+        .map(|u| u.trim().to_string())
+        .filter(|u| is_iqiyi_url(u) && u.to_lowercase().contains("/play/"))
+        .take(64)
+        .collect()
+}
+
+/// Start one download task per iQIYI episode URL (batch download from the
+/// episode picker in Quick Download / Settings). VIP URLs are NOT rejected
+/// here: a VIP episode simply ends as IqiyiVip-skipped (never a failure) —
+/// the UI disables VIP checkboxes, this is the backstop.
+/// Returns the task ids in the same order as the input URLs.
+/// 30/11/2026 — 1.0.8.2 (Ken order: episode picker in the main flows).
+#[tauri::command]
+pub async fn video_dl_start_iqiyi_episodes(
+    app: AppHandle,
+    episode_urls: Vec<String>,
+    quality: Option<String>,
+    target_dir: Option<String>,
+    embed_subtitles: Option<bool>,
+) -> Result<Vec<String>, String> {
+    let urls = filter_iqiyi_episode_urls(episode_urls);
+    if urls.is_empty() {
+        return Err("No valid iQIYI episode URLs were selected.".to_string());
+    }
+    let mut task_ids = Vec::new();
+    for url in urls {
+        let req = VideoDownloadRequest {
+            url,
+            quality: quality.clone(),
+            target_dir: target_dir.clone(),
+            channel_limit: None,
+            embed_subtitles,
+            custom_filename: None,
+        };
+        let id = spawn_video_download_task(app.clone(), req, None, None).await?;
+        task_ids.push(id);
+    }
+    Ok(task_ids)
+}
+
+/// Synchronous iQIYI self-test for the hidden `--pizza-diagnose-iqiyi` CLI
+/// flag (see main.rs). Runs the REAL list code path (flat-playlist +
+/// per-episode probes, capped at 8 probes) and returns a JSON report.
+/// No window is created; the caller writes the JSON to
+/// `%TEMP%\pizza-diagnose-iqiyi.json` and exits.
+/// 30/11/2026 — 1.0.8.2: 1.0.8.1's E2E used a repo copy instead of the real
+/// app path and missed the runtime resolve bug — this flag proves the real
+/// binary's code path end to end.
+pub fn diagnose_iqiyi_blocking(album_url: &str) -> String {
+    log_phantomjs_diagnostic("diagnose-flag");
+    let ytdlp = find_ytdlp();
+    // 30/11/2026 — 1.0.8.2: report the EXECUTABLE path yt-dlp really uses
+    // (runtime copy outside WindowsApps), not just the located one.
+    let phantomjs = ensure_phantomjs_executable();
+    let mut report = serde_json::json!({
+        "ok": false,
+        "album_url": album_url,
+        "current_exe": std::env::current_exe().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|e| format!("ERR: {e}")),
+        "phantomjs": {
+            "found": phantomjs.is_some(),
+            "path": phantomjs.as_ref().map(|p| p.to_string_lossy().to_string()),
+            "version": phantomjs.as_ref().and_then(|p| get_binary_version(p, "--version")),
+        },
+        "ytdlp": {
+            "found": ytdlp.is_some(),
+            "path": ytdlp.as_ref().map(|p| p.to_string_lossy().to_string()),
+            "version": ytdlp.as_ref().and_then(|p| get_binary_version(p, "--version")),
+        },
+        "episodes_total": 0,
+        "probed": 0,
+        "free": 0,
+        "vip": 0,
+        "episodes": [],
+        "error": null,
+    });
+    let ytdlp_bin = match ytdlp {
+        Some(p) => p,
+        None => {
+            report["error"] = serde_json::json!("yt-dlp not found");
+            return report.to_string();
+        }
+    };
+    if phantomjs.is_none() {
+        report["error"] = serde_json::json!("PhantomJS not found");
+        return report.to_string();
+    }
+    let list_out = {
+        let mut cmd = create_ytdlp_command(&ytdlp_bin);
+        cmd.args([
+            "--no-warnings",
+            "--flat-playlist",
+            "-J",
+            "--socket-timeout",
+            "15",
+            album_url,
+        ]);
+        cmd.stdout(std::process::Stdio::piped());
+        cmd.stderr(std::process::Stdio::piped());
+        cmd.output()
+    };
+    let list_out = match list_out {
+        Ok(o) if o.status.success() => o,
+        Ok(o) => {
+            report["error"] = serde_json::json!(format!(
+                "flat-playlist failed: {}",
+                String::from_utf8_lossy(&o.stderr).trim()
+            ));
+            return report.to_string();
+        }
+        Err(e) => {
+            report["error"] = serde_json::json!(format!("failed to run yt-dlp: {e}"));
+            return report.to_string();
+        }
+    };
+    let text = String::from_utf8_lossy(&list_out.stdout);
+    let mut episodes = match parse_iqiyi_flat_playlist_json(&text) {
+        Ok(eps) => eps,
+        Err(e) => {
+            report["error"] = serde_json::json!(e);
+            return report.to_string();
+        }
+    };
+    // Probe in order until at least one FREE and one VIP episode are seen
+    // (the Key to the Phoenix Heart boundary is EP5 free / EP6 VIP), max 8.
+    let mut seen_free = false;
+    let mut seen_vip = false;
+    let mut probed = 0usize;
+    for ep in episodes.iter_mut() {
+        if probed >= 8 || (seen_free && seen_vip) {
+            break;
+        }
+        let free = probe_iqiyi_episode_free(&ytdlp_bin, &ep.url);
+        probed += 1;
+        ep.vip = !free;
+        if free {
+            seen_free = true;
+        } else {
+            seen_vip = true;
+        }
+    }
+    // free/vip count ONLY the probed episodes: unprobed entries keep the
+    // default vip=false and must not be counted as free.
+    let probed_eps = &episodes[..probed.min(episodes.len())];
+    let free = probed_eps.iter().filter(|e| !e.vip).count();
+    let vip = probed_eps.iter().filter(|e| e.vip).count();
+    report["episodes_total"] = serde_json::json!(episodes.len());
+    report["probed"] = serde_json::json!(probed);
+    report["free"] = serde_json::json!(free);
+    report["vip"] = serde_json::json!(vip);
+    report["classified"] = serde_json::json!(probed);
+    report["episodes"] = serde_json::json!(episodes);
+    report["ok"] = serde_json::json!(probed > 0 && seen_free);
+    report.to_string()
 }
 
 /// Normalize YouTube channel URLs so that the entire `/videos` catalogue is extracted
@@ -1792,11 +2187,15 @@ pub fn classify_yt_dlp_error(stderr_text: &str, return_code: i32) -> (String, St
             "This iQIYI episode is VIP-only (or preview-only) and has no free stream. Pizza Converter downloads free episodes only; watch VIP episodes in a browser with a VIP account.".to_string(),
         )
     } else if lower.contains("phantomjs not found") {
-        // 30/11/2026 — iQIYI integration: the exact error Ken hit 30/11/2026
-        // (PC had yt-dlp but no PhantomJS). Say plainly what is missing.
+        // 30/11/2026 — 1.0.8.2: never blame the user's version — 1.0.8.1
+        // shipped PhantomJS yet Ken still hit this at runtime while already
+        // on the latest version. Name the checked locations instead.
         (
             "MissingPhantomJS".to_string(),
-            "PhantomJS is required to download from iQIYI (iq.com). It ships with Pizza Converter — please update to the latest version.".to_string(),
+            format!(
+                "PhantomJS was not found where Pizza Converter looked ({}). iQIYI downloads need the bundled PhantomJS — reinstall Pizza Converter, or place phantomjs.exe next to pizza-converter.exe.",
+                phantomjs_search_summary()
+            ),
         )
     } else if lower.contains("interrupted by user") || return_code == -15 || return_code == 1 {
         if lower.contains("cancel") {
@@ -2300,21 +2699,12 @@ async fn spawn_video_download_task(
             Ok(dest)
         };
 
-        let mut cmd = create_command(&ytdlp_bin);
-        // Prepend helper-binary dirs (aria2c, PhantomJS) so the child yt-dlp
-        // finds them on PATH. 30/11/2026: PhantomJS is what makes iq.com work.
-        let mut path_dirs: Vec<PathBuf> = Vec::new();
-        if let Some(ref aria_dir) = aria2c_dir_opt {
-            path_dirs.push(aria_dir.clone());
-        }
-        if let Some(ph) = find_phantomjs() {
-            if let Some(ph_dir) = ph.parent() {
-                path_dirs.push(ph_dir.to_path_buf());
-            }
-        }
-        if !path_dirs.is_empty() {
-            prepend_dirs_to_child_path(&mut cmd, &path_dirs);
-        }
+        // 30/11/2026 — 1.0.8.2: EVERY yt-dlp spawn goes through
+        // `create_ytdlp_command_with_dirs` (PhantomJS on PATH, aria2c dir
+        // layered on top in the same PATH assignment). The 1.0.8.1 thread
+        // built its command by hand and missed PhantomJS at runtime.
+        log_phantomjs_diagnostic("download-start");
+        let mut cmd = create_ytdlp_command_with_dirs(&ytdlp_bin, aria2c_dir_opt.as_slice());
         cmd.args(&cli_args);
         cmd.stdout(std::process::Stdio::piped());
         cmd.stderr(std::process::Stdio::piped());
@@ -3500,5 +3890,125 @@ mod tests {
         let ids = iqiyi_vip_skipped_ids(stderr);
         assert_eq!(ids, vec!["1qvi110na9o".to_string(), "25z5h9gluqc".to_string()]);
         assert!(iqiyi_vip_skipped_ids("all good, no errors").is_empty());
+    }
+
+    // --- 1.0.8.2 (30/11/2026): PhantomJS resolve + choke-point regression ---
+
+    #[test]
+    fn test_find_phantomjs_in_dir() {
+        // The 1.0.8.1 bug: resolve silently returned None at runtime although
+        // phantomjs.exe ships next to the app exe. The rule itself (a file
+        // next to the exe resolves) must hold against a temp dir.
+        let base = std::env::temp_dir().join(format!("pizza-phantomjs-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        assert!(find_phantomjs_in_dir(&base).is_none());
+        std::fs::write(base.join("phantomjs.exe"), b"MZ fake").unwrap();
+        let found = find_phantomjs_in_dir(&base).expect("bundled exe must resolve");
+        assert_eq!(found, base.join("phantomjs.exe"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_child_path_with_dirs_prepends() {
+        // The child PATH for a yt-dlp spawn must start with the PhantomJS
+        // dir — this is the mechanism iq.com downloads depend on.
+        let dir = PathBuf::from(if cfg!(windows) {
+            r"C:\Tools\PhantomJS"
+        } else {
+            "/opt/pizza/phantomjs"
+        });
+        let joined = child_path_with_dirs(std::slice::from_ref(&dir));
+        let joined_str = joined.to_string_lossy().to_string();
+        assert!(
+            joined_str
+                .to_lowercase()
+                .starts_with(&dir.to_string_lossy().to_lowercase()),
+            "phantomjs dir must be first on child PATH: {joined_str}"
+        );
+        // Empty extra dirs leave PATH untouched.
+        let unchanged = child_path_with_dirs(&[]);
+        assert_eq!(unchanged, std::env::var_os("PATH").unwrap_or_default());
+    }
+
+    #[test]
+    fn test_missing_phantomjs_message_names_checked_dirs() {
+        // Ken's 1.0.8.1 toast blamed the app version while he was already on
+        // the latest version. The message must name what was checked instead.
+        let (cat, msg) = classify_yt_dlp_error(
+            "ERROR: [iq.com] 1fkwu7785kk: PhantomJS not found, Please download it",
+            1,
+        );
+        assert_eq!(cat, "MissingPhantomJS");
+        assert!(msg.contains("PhantomJS"));
+        assert!(
+            !msg.to_lowercase().contains("update to the latest version"),
+            "message must not blame the version: {msg}"
+        );
+        assert!(
+            msg.contains("app folder") || msg.contains("PATH"),
+            "message must name checked locations: {msg}"
+        );
+    }
+
+    #[test]
+    fn test_filter_iqiyi_episode_urls() {
+        // Picker selection: only iq.com /play/ episode links survive; album
+        // links, other platforms and blanks are dropped; capped at 64.
+        let urls = vec![
+            "https://www.iq.com/play/key-to-the-phoenix-heart-episode-1-1fkwu7785kk".to_string(),
+            "https://www.iq.com/album/key-to-the-phoenix-heart-2026-25lwyc1zim1".to_string(),
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ".to_string(),
+            "   ".to_string(),
+            "https://www.iq.com/play/abc123".to_string(),
+        ];
+        let kept = filter_iqiyi_episode_urls(urls);
+        assert_eq!(kept.len(), 2);
+        assert!(kept[0].contains("1fkwu7785kk"));
+        assert!(kept[1].contains("abc123"));
+        let many: Vec<String> = (0..100)
+            .map(|i| format!("https://www.iq.com/play/ep{i}"))
+            .collect();
+        assert_eq!(filter_iqiyi_episode_urls(many).len(), 64);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn test_is_in_windows_apps() {
+        // 30/11/2026 — 1.0.8.2 root cause: packaged copies are not executable
+        // by unpackaged children, so the path test must spot them exactly.
+        assert!(is_in_windows_apps(Path::new(
+            r"C:\Program Files\WindowsApps\Neeflow.Pizza-Converter_1.0.8.1_x64__x\phantomjs.exe"
+        )));
+        assert!(is_in_windows_apps(Path::new(
+            r"C:\Program Files (x86)\WindowsApps\foo\phantomjs.exe"
+        )));
+        assert!(!is_in_windows_apps(Path::new(
+            r"C:\Users\Ken Dao\AppData\Local\Pizza Converter\bin\phantomjs.exe"
+        )));
+        assert!(!is_in_windows_apps(Path::new(
+            r"C:\Users\Ken Dao\Desktop\Antigravity Project\Pizza-Converter\tools\phantomjs.exe"
+        )));
+        assert!(!is_in_windows_apps(Path::new("/usr/local/bin/phantomjs")));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn test_copy_phantomjs_for_runtime() {
+        // First call copies; second call reuses the copy (same size).
+        let src_dir = std::env::temp_dir().join("pizza_test_ph_src");
+        let dst_dir = std::env::temp_dir().join("pizza_test_ph_dst");
+        let _ = std::fs::remove_dir_all(&src_dir);
+        let _ = std::fs::remove_dir_all(&dst_dir);
+        std::fs::create_dir_all(&src_dir).unwrap();
+        let src = src_dir.join("phantomjs.exe");
+        std::fs::write(&src, b"MZ fake phantomjs").unwrap();
+        let copied = copy_phantomjs_for_runtime(&src, &dst_dir).expect("copy works");
+        assert_eq!(copied, dst_dir.join("phantomjs.exe"));
+        assert_eq!(std::fs::read(&copied).unwrap(), b"MZ fake phantomjs");
+        let copied2 = copy_phantomjs_for_runtime(&src, &dst_dir).expect("reuse works");
+        assert_eq!(copied2, copied);
+        let _ = std::fs::remove_dir_all(&src_dir);
+        let _ = std::fs::remove_dir_all(&dst_dir);
     }
 }

@@ -147,6 +147,14 @@ pub fn run() {
             // Sweep stale >24h Pizza Converter temporary scripts/staging folders on startup
             crate::cloud_drop::sweep_stale_temp_files();
 
+            // 30/11/2026 — 1.0.8.2: log PhantomJS resolution once at startup
+            // so a runtime "not found" can be diagnosed from
+            // %TEMP%\pizza-phantomjs-diag.log (1.0.8.1 hit it with the file
+            // shipped next to the exe).
+            std::thread::spawn(|| {
+                crate::video_downloader::log_phantomjs_diagnostic("startup");
+            });
+
             // Ensure Windows Explorer context menu ("Transfer to Phone (Pizza)") is registered
             #[cfg(windows)]
             {
@@ -322,6 +330,7 @@ pub fn run() {
             video_downloader::video_dl_resolve_url,
             video_downloader::video_dl_start,
             video_downloader::video_dl_list_iqiyi_episodes,
+            video_downloader::video_dl_start_iqiyi_episodes,
             video_downloader::video_dl_cancel,
             video_downloader::video_dl_get_history,
             video_downloader::video_dl_delete_history,

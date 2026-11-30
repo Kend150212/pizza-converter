@@ -95,6 +95,48 @@ def is_iqiyi_album_url(url):
     return ("iq.com" in low or "iqiyi.com" in low) and "/album/" in low
 
 
+def find_phantomjs_in_dir(directory):
+    """Mirror of Rust `find_phantomjs_in_dir` (1.0.8.2: pure resolve helper)."""
+    for name in ("phantomjs.exe", "phantomjs"):
+        cand = os.path.join(directory, name)
+        if os.path.isfile(cand):
+            return cand
+    return None
+
+
+def select_free_episodes(episodes):
+    """Mirror of the picker 'Download all free episodes' rule."""
+    return [e for e in episodes if not e["vip"]]
+
+
+def select_checked_episodes(episodes, checked_ids):
+    """Mirror of the picker 'Download selected' rule: VIP checkboxes are
+    disabled in the UI, so a VIP id in the selection is dropped."""
+    by_id = {e["id"]: e for e in episodes}
+    out = []
+    for eid in checked_ids:
+        ep = by_id.get(eid)
+        if ep is not None and not ep["vip"]:
+            out.append(ep)
+    return out
+
+
+def copy_phantomjs_for_runtime(src, dest_dir):
+    """Mirror of Rust `copy_phantomjs_for_runtime` (1.0.8.2 root-cause fix):
+    copy when missing or size-mismatched, reuse when the size matches."""
+    import shutil
+    dest = os.path.join(dest_dir, "phantomjs.exe")
+    need_copy = True
+    if os.path.isfile(src) and os.path.isfile(dest):
+        need_copy = os.path.getsize(src) != os.path.getsize(dest)
+    elif not os.path.isfile(src):
+        need_copy = False
+    if need_copy:
+        os.makedirs(dest_dir, exist_ok=True)
+        shutil.copyfile(src, dest)
+    return dest if os.path.isfile(dest) else None
+
+
 class TestIqiyiDownloader(unittest.TestCase):
     """iQIYI downloader contract: PhantomJS, album parsing, VIP handling."""
 
@@ -153,6 +195,87 @@ class TestIqiyiDownloader(unittest.TestCase):
         self.assertTrue(is_iqiyi_album_url(ALBUM_URL))
         self.assertFalse(is_iqiyi_album_url(EP1_URL))
         self.assertFalse(is_iqiyi_album_url("https://www.youtube.com/playlist?list=PLx"))
+
+    def test_05_batch_selection_rules(self):
+        """Picker rules (1.0.8.2): all-free = EP1-EP5 only; a VIP id in the
+        selection is dropped; an empty selection starts nothing."""
+        with open(FIXTURE_PATH, "r", encoding="utf-8") as f:
+            eps = parse_flat_playlist(f.read())
+        # Verified boundary 30/11/2026: EP1-EP5 free, EP6-EP28 VIP.
+        for e in eps:
+            e["vip"] = e["index"] >= 6
+        free = select_free_episodes(eps)
+        self.assertEqual([e["id"] for e in free], [
+            "1fkwu7785kk", "1ckgy2l6szo", "xaf3yfznb4", "2e19p7qjd74",
+            "1yr0roup8wo",
+        ])
+        self.assertEqual(len(select_free_episodes(eps)), 5)
+        # Checked set containing a VIP id (EP6) + a free id (EP2): VIP drops.
+        picked = select_checked_episodes(eps, ["1qvi110na9o", "1ckgy2l6szo"])
+        self.assertEqual([e["id"] for e in picked], ["1ckgy2l6szo"])
+        # Empty selection -> nothing to start (backend rejects empty lists).
+        self.assertEqual(select_checked_episodes(eps, []), [])
+        self.assertEqual(select_checked_episodes(eps, ["1qvi110na9o"]), [])
+
+    def test_06_no_bare_ytdlp_spawn(self):
+        """Regression guard for the 1.0.8.1 bug: every yt-dlp spawn must go
+        through `create_ytdlp_command` (the choke point that puts the
+        PhantomJS dir on PATH). A hand-built `create_command(&ytdlp_bin)`
+        spawn is the exact shape that missed PhantomJS at runtime."""
+        rs_path = os.path.join(PROJECT_ROOT, "src-tauri", "src", "video_downloader.rs")
+        with open(rs_path, "r", encoding="utf-8") as f:
+            src = f.read()
+        self.assertNotIn(
+            "create_command(&ytdlp_bin)", src,
+            "bare yt-dlp spawn found — must use create_ytdlp_command",
+        )
+        self.assertIn("create_ytdlp_command_with_dirs(&ytdlp_bin", src)
+        self.assertGreaterEqual(src.count("create_ytdlp_command("), 4)
+
+    def test_07_phantomjs_in_dir_mirror(self):
+        """Mirror of Rust `find_phantomjs_in_dir`: a phantomjs.exe next to
+        the app exe resolves; an empty dir resolves to nothing."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(find_phantomjs_in_dir(d))
+            fake = os.path.join(d, "phantomjs.exe")
+            with open(fake, "wb") as f:
+                f.write(b"MZ fake")
+            self.assertEqual(find_phantomjs_in_dir(d), fake)
+
+    def test_08_phantomjs_runtime_copy_rule(self):
+        """1.0.8.2 ROOT CAUSE (proven 30/11/2026): Windows denies EXECUTION
+        of phantomjs.exe inside WindowsApps to unpackaged child processes
+        (yt-dlp reported 'PhantomJS not found' even though the file ships
+        with the app). The app must copy it to %LOCALAPPDATA%\\Pizza
+        Converter\\bin and hand yt-dlp THAT dir. Mirror the rule: a copy
+        whose size already matches is reused; the choke point resolves
+        through `ensure_phantomjs_executable`, not the raw located path."""
+        import tempfile
+        import time
+        with tempfile.TemporaryDirectory() as d:
+            src = os.path.join(d, "phantomjs.exe")
+            with open(src, "wb") as f:
+                f.write(b"MZ fake")
+            dst_dir = os.path.join(d, "bin")
+            copied = copy_phantomjs_for_runtime(src, dst_dir)
+            self.assertEqual(copied, os.path.join(dst_dir, "phantomjs.exe"))
+            self.assertTrue(os.path.isfile(copied))
+            mtime = os.path.getmtime(copied)
+            time.sleep(0.02)
+            self.assertEqual(copy_phantomjs_for_runtime(src, dst_dir), copied)
+            self.assertEqual(os.path.getmtime(copied), mtime)
+            # Size mismatch forces a fresh copy.
+            with open(src, "wb") as f:
+                f.write(b"MZ fake phantomjs v2 much longer")
+            self.assertEqual(copy_phantomjs_for_runtime(src, dst_dir), copied)
+            self.assertEqual(os.path.getsize(copied), len(b"MZ fake phantomjs v2 much longer"))
+        rs_path = os.path.join(PROJECT_ROOT, "src-tauri", "src", "video_downloader.rs")
+        with open(rs_path, "r", encoding="utf-8") as f:
+            src_text = f.read()
+        self.assertIn("ensure_phantomjs_executable", src_text)
+        fn_body = src_text.split("pub fn create_ytdlp_command_with_dirs")[1].split("pub fn create_ytdlp_command(")[0]
+        self.assertIn("ensure_phantomjs_executable()", fn_body)
 
 
 if __name__ == "__main__":
