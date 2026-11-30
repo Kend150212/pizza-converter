@@ -2485,6 +2485,20 @@ main { flex:1; padding:8px 18px 18px 12px; overflow-y:auto; }
                 <button class="btn-ghost-sm hidden" id="btn-install-ffmpeg">Install FFmpeg</button>
               </div>
             </div>
+            <!-- Tool 3: PhantomJS (iQIYI) -->
+            <div class="videodl-env-item" id="env-item-phantomjs">
+              <div class="videodl-env-item-head">
+                <div style="display:flex; align-items:center; gap:6px;">
+                  <span class="videodl-env-dot" id="dot-phantomjs"></span>
+                  <span class="videodl-env-name">PhantomJS (iQIYI)</span>
+                </div>
+                <span id="videodl-phantomjs-pill" class="cai-status-pill none">Checking</span>
+              </div>
+              <div class="videodl-env-path" id="videodl-phantomjs-path">Scanning system paths...</div>
+              <div class="videodl-env-actions">
+                <span class="row-sub" style="font-size:10.5px;">Bundled with the app &mdash; required for iq.com downloads</span>
+              </div>
+            </div>
           </div>
 
           <div id="videodl-env-feedback-bar" class="row hidden" style="border-top:1px solid rgba(255,255,255,.08); padding-top:6px;">
@@ -2612,6 +2626,19 @@ main { flex:1; padding:8px 18px 18px 12px; overflow-y:auto; }
           </div>
         </div>
 
+        <!-- CARD 2b: iQIYI EPISODE LIST (30/11/2026) — shown for iq.com album links -->
+        <div class="card hidden" id="videodl-iqiyi-card">
+          <div class="row">
+            <div>
+              <div class="row-title">iQIYI Episodes</div>
+              <div class="row-sub" id="videodl-iqiyi-summary">Listing episodes...</div>
+            </div>
+            <button class="btn-ghost-sm" id="btn-videodl-refresh-iqiyi" title="Re-list episodes">↻ Re-list</button>
+          </div>
+          <div id="videodl-iqiyi-list" class="videodl-history-list" style="max-height:320px; overflow-y:auto;"></div>
+          <div class="row-sub" style="padding-top:6px;">Free episodes download with the button below; VIP episodes need an iQIYI VIP login and are skipped.</div>
+        </div>
+
         <!-- CARD 3: ACTIVE DOWNLOADS TRACKER -->
         <div class="card" id="videodl-active-card">
           <div class="row">
@@ -2664,6 +2691,7 @@ main { flex:1; padding:8px 18px 18px 12px; overflow-y:auto; }
               <option value="facebook">Facebook</option>
               <option value="instagram">Instagram</option>
               <option value="twitter">X / Twitter</option>
+              <option value="iqiyi">iQIYI</option>
             </select>
 
             <select id="videodl-history-status-filter" class="ag-select" title="Filter by Status">

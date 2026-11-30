@@ -19,6 +19,16 @@ New-Item -ItemType Directory -Force -Path "$StageDir\Assets" | Out-Null
 # 2. Copy latest compiled binary
 Copy-Item "target\release\pizza-converter.exe" -Destination "$StageDir\pizza-converter.exe" -Force
 
+# 2b. Bundle PhantomJS 2.1.1 (30/11/2026 - iQIYI integration): yt-dlp's iq.com
+# extractor runs signature JavaScript through PhantomJS; the app resolves it
+# from the exe directory first (see find_phantomjs in video_downloader.rs).
+if (Test-Path "tools\phantomjs.exe") {
+    Copy-Item "tools\phantomjs.exe" -Destination "$StageDir\phantomjs.exe" -Force
+    Write-Host "Bundled PhantomJS 2.1.1 into MSIX stage"
+} else {
+    Write-Warning "tools\phantomjs.exe not found - iQIYI downloads will fail with 'PhantomJS not found'"
+}
+
 # 3. Generate exact Microsoft Store required logo sizes from src-tauri\icons\128x128.png
 $pyScript = @"
 from PIL import Image

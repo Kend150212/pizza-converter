@@ -24,6 +24,11 @@
       /^https?:\/\/(?:www\.|mobile\.)?(?:twitter\.com|x\.com)\/.+/i,
       /^https?:\/\/t\.co\/[a-zA-Z0-9]+/i,
     ],
+    // 30/11/2026 — iQIYI integration: iq.com album + episode links.
+    iqiyi: [
+      /^https?:\/\/(?:www\.)?iq\.com\/.+/i,
+      /^https?:\/\/(?:www\.)?iqiyi\.com\/.+/i,
+    ],
     shortener: [
       /^https?:\/\/(?:bit\.ly|tinyurl\.com|is\.gd|ow\.ly|buff\.ly|rb\.gy|cutt\.ly|shorturl\.at)\/.+/i,
     ],
@@ -83,6 +88,7 @@
       facebook: { label: 'Facebook', badgeClass: 'badge-facebook' },
       instagram: { label: 'Instagram', badgeClass: 'badge-instagram' },
       twitter: { label: 'X / Twitter', badgeClass: 'badge-twitter' },
+      iqiyi: { label: 'iQIYI', badgeClass: 'badge-iqiyi' },
       shortener: { label: 'Short Link', badgeClass: 'badge-generic' },
     };
     return badges[platform] || { label: 'Ready', badgeClass: 'badge-generic' };
@@ -214,7 +220,7 @@
     const url = extractFirstHttpUrl(urlInput.value);
 
     if (!isValidVideoUrl(url)) {
-      showStatus('Please enter a valid video URL (YouTube, TikTok, Facebook, Instagram, X)', 'error');
+      showStatus('Please enter a valid video URL (YouTube, TikTok, Facebook, Instagram, X, iQIYI)', 'error');
       urlInput.focus();
       return;
     }

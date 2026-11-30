@@ -121,6 +121,12 @@ html, body {
   border: 1px solid rgba(56, 189, 248, 0.4);
 }
 
+.badge-iqiyi {
+  background: rgba(16, 185, 129, 0.18);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.45);
+}
+
 .btn-icon {
   background: transparent;
   border: none;

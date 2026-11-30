@@ -7443,6 +7443,11 @@ function classifyVideoDlUrl(url) {
   if (u.includes('twitter.com') || u.includes('x.com') || u.includes('://t.co/')) {
     return { platform: 'twitter', label: 'X / Twitter', badgeClass: 'badge-twitter', isChannel: false };
   }
+  // 30/11/2026 — iQIYI integration: album links are playlists, /play/ links are single episodes.
+  if (u.includes('iq.com') || u.includes('iqiyi.com')) {
+    const isAlbum = u.includes('/album/');
+    return { platform: 'iqiyi', label: isAlbum ? 'iQIYI Album' : 'iQIYI', badgeClass: 'badge-iqiyi', isChannel: isAlbum };
+  }
   if (u.startsWith('http://') || u.startsWith('https://')) {
     return { platform: 'generic', label: 'Web Video', badgeClass: 'badge-generic', isChannel: false };
   }
@@ -7501,6 +7506,27 @@ async function refreshVideoDlEnvStatus() {
       if (btnInstallFfmpeg) btnInstallFfmpeg.classList.remove('hidden');
     }
 
+    // 30/11/2026 — iQIYI integration: PhantomJS is what makes iq.com work.
+    // It ships bundled with the app; if it is missing, say so plainly.
+    const phantomjsPill = document.getElementById('videodl-phantomjs-pill');
+    const phantomjsPath = document.getElementById('videodl-phantomjs-path');
+    const dotPhantomjs = document.getElementById('dot-phantomjs');
+    if (env.phantomjs_found) {
+      if (phantomjsPill) {
+        phantomjsPill.textContent = env.phantomjs_version ? `v${env.phantomjs_version}` : 'Installed';
+        phantomjsPill.className = 'cai-status-pill ok';
+      }
+      if (dotPhantomjs) dotPhantomjs.className = 'videodl-env-dot ok';
+      if (phantomjsPath) phantomjsPath.textContent = env.phantomjs_path || 'Found in system PATH';
+    } else {
+      if (phantomjsPill) {
+        phantomjsPill.textContent = 'Not Found';
+        phantomjsPill.className = 'cai-status-pill err';
+      }
+      if (dotPhantomjs) dotPhantomjs.className = 'videodl-env-dot err';
+      if (phantomjsPath) phantomjsPath.textContent = 'Not detected — iQIYI (iq.com) downloads need PhantomJS (bundled with the app)';
+    }
+
     if (overallPill) {
       if (env.ytdlp_found && env.ffmpeg_found) {
         overallPill.textContent = 'All Dependencies Ready';
@@ -7540,6 +7566,60 @@ async function refreshVideoDlEnvStatus() {
       }
     }
   } catch {}
+}
+
+// --- iQIYI album episode listing (30/11/2026) ---
+let iqiyiListTimer = null;
+let iqiyiListSeq = 0;
+let iqiyiEpisodes = [];
+
+function clearIqiyiEpisodeList() {
+  iqiyiEpisodes = [];
+  const card = document.getElementById('videodl-iqiyi-card');
+  if (card) card.classList.add('hidden');
+  const list = document.getElementById('videodl-iqiyi-list');
+  if (list) list.innerHTML = '';
+}
+
+function scheduleIqiyiList(url) {
+  if (iqiyiListTimer) clearTimeout(iqiyiListTimer);
+  const lower = (url || '').toLowerCase();
+  const isAlbum = (lower.includes('iq.com') || lower.includes('iqiyi.com')) && lower.includes('/album/');
+  if (!isAlbum) {
+    clearIqiyiEpisodeList();
+    return;
+  }
+  iqiyiListTimer = setTimeout(() => listIqiyiEpisodes(url), 700);
+}
+
+async function listIqiyiEpisodes(url) {
+  const seq = ++iqiyiListSeq;
+  const card = document.getElementById('videodl-iqiyi-card');
+  const summary = document.getElementById('videodl-iqiyi-summary');
+  const list = document.getElementById('videodl-iqiyi-list');
+  if (card) card.classList.remove('hidden');
+  if (summary) summary.textContent = 'Listing episodes (this can take up to a minute)...';
+  if (list) list.innerHTML = '';
+  try {
+    const episodes = await invoke('video_dl_list_iqiyi_episodes', { url });
+    if (seq !== iqiyiListSeq || !Array.isArray(episodes)) return;
+    iqiyiEpisodes = episodes;
+    const free = episodes.filter(e => !e.vip).length;
+    const vip = episodes.length - free;
+    if (summary) summary.textContent = `${episodes.length} episodes — ${free} free, ${vip} VIP (login required, skipped)`;
+    if (list) {
+      list.innerHTML = episodes.map(e => {
+        const tag = e.vip
+          ? '<span class="cai-status-pill err">VIP — login required</span>'
+          : '<span class="cai-status-pill ok">Free</span>';
+        const title = String(e.title || ('Episode ' + e.index)).replace(/</g, '&lt;');
+        return `<div class="row" style="padding:6px 0; border-top:1px solid rgba(255,255,255,.06);"><span style="min-width:28px; font-weight:700;">${e.index}</span><span style="flex:1;">${title}</span>${tag}</div>`;
+      }).join('');
+    }
+  } catch (err) {
+    if (seq !== iqiyiListSeq) return;
+    if (summary) summary.textContent = 'Could not list episodes: ' + err;
+  }
 }
 
 async function installVideoDlTool(toolName, btnElement) {
@@ -7839,6 +7919,15 @@ function bindVideoDownloaderEvents() {
   const btnRescan = document.getElementById('btn-videodl-refresh-env');
   if (btnRescan) {
     btnRescan.addEventListener('click', refreshVideoDlEnvStatus);
+  const btnIqiyiRelist = document.getElementById('btn-videodl-refresh-iqiyi');
+  if (btnIqiyiRelist) {
+    btnIqiyiRelist.addEventListener('click', () => {
+      const urlInput = document.getElementById('videodl-url-input');
+      if (urlInput && urlInput.value.trim()) {
+        listIqiyiEpisodes(extractFirstVideoDlHttpUrl(urlInput.value));
+      }
+    });
+  }
   }
 
   // Install buttons
@@ -7949,6 +8038,8 @@ function bindVideoDownloaderEvents() {
           if (limitInp && (!limitInp.value || limitInp.value === '1')) limitInp.value = '50';
         }
       }
+      // 30/11/2026 — iQIYI integration: auto-list album episodes.
+      scheduleIqiyiList(val);
       if (triggerResolve) {
         maybeResolveShareLink(false);
       }

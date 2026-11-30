@@ -1855,6 +1855,65 @@ def _build_smooth_raised_cosine_envelope(
 # Core Frozen Contract #2: `render_studio_dubbing_mix`
 # ---------------------------------------------------------------------------
 
+def _detect_orig_onset_48k(mono: np.ndarray, start: float, end: float, sr: int = 48000) -> float:
+    """Detect the true speech onset of the original audio inside [start, end].
+
+    30/11/2026 sync fix (Ken order): subtitle starts usually lead the mouth by
+    ~0.3s (measured median -0.34s on the Beats Studio Pro review, 30/11/2026).
+    Anchoring the dub to the subtitle start makes the Vietnamese voice start
+    early; anchor to the first real speech energy instead. Searches from
+    start-0.30s so an onset slightly before the subtitle start is still found,
+    but never returns earlier than start-0.05s. Falls back to `start` when the
+    window is silent.
+    """
+    start = float(start)
+    end = float(end)
+    if mono is None or len(mono) == 0 or end <= start:
+        return start
+    search_from = max(0.0, start - 0.30)
+    s0 = int(search_from * sr)
+    s1 = min(len(mono), int(end * sr))
+    if s1 - s0 < int(0.02 * sr):
+        return start
+    seg = np.asarray(mono[s0:s1], dtype=np.float32)
+    peak = float(np.max(np.abs(seg))) if len(seg) else 0.0
+    if peak <= 1e-4:
+        return start
+    frame = max(1, int(0.010 * sr))
+    thr = max(0.015, 0.08 * peak)
+    n_frames = len(seg) // frame
+    if n_frames < 2:
+        return start
+    for f in range(n_frames - 1):
+        w0 = seg[f * frame:(f + 1) * frame]
+        w1 = seg[(f + 1) * frame:(f + 2) * frame]
+        rms0 = float(np.sqrt(np.mean(w0 * w0))) if len(w0) else 0.0
+        rms1 = float(np.sqrt(np.mean(w1 * w1))) if len(w1) else 0.0
+        if rms0 > thr and rms1 > thr:
+            onset = search_from + f * frame / float(sr)
+            return max(start - 0.05, onset)
+    return start
+
+
+def _fit_tempo_for_slot(tts_dur: float, slot_dur: float, trailing_gap: float) -> Optional[float]:
+    """Two-way time-fit tempo for one cue. 30/11/2026 sync fix (Ken order).
+
+    Old behaviour only ever sped cues up (and only when already late) — a TTS
+    cue shorter than its slot ended early and left the mouth moving in silence
+    (TTS is ~16% faster than the original speech). Now slow short cues down to
+    fill the slot (floor 0.85x so the voice never sounds drugged) and speed
+    long cues up (caps 1.28x / 1.36x as before). Returns None when the cue is
+    already within ~3% of the slot (no pointless re-encode).
+    """
+    if tts_dur <= 0 or slot_dur <= 0:
+        return None
+    ratio = tts_dur / slot_dur
+    if 0.97 <= ratio <= 1.03:
+        return None
+    max_stretch = 1.36 if trailing_gap < 0.08 else 1.28
+    return min(max(ratio, 0.85), max_stretch)
+
+
 def render_studio_dubbing_mix(
     in_video_or_wav: str,
     segs: List[Dict[str, Any]],
@@ -1873,7 +1932,10 @@ def render_studio_dubbing_mix(
     3. Detects per-speaker gender when `dub_voice == "auto"`, and synthesizes each cue at natural
        1.0x prosody into lossless 48kHz PCM WAV (Cloud TTS -> Cached-Latent VieNeu -> Edge-TTS).
     4. Aligns cues with Elastic Slot Borrowing + formant-preserving `rubberband` time-fit (`<= 1.28x`,
-       NEVER double-compressing and NEVER chopping sentences mid-word!).
+       NEVER double-compressing and NEVER chopping sentences mid-word!). Cues are
+       anchored to the DETECTED original speech onset (30/11/2026 sync fix) and
+       time-fit TWO-WAY: short cues are slowed down to 0.85x min to fill their
+       slot, long cues are sped up as before.
     5. Mixes centered stereo dialogue over smoothly ducked stereo accompaniment (120ms/420ms raised-cosine
        ramps with 880ms pause bridging) and masters to EBU R128 (`-16 LUFS / -1.5 dBTP`).
     6. Returns updated `segs` with exact `dub_start` & `dub_end` timestamps for frame-accurate captions.
@@ -2006,6 +2068,8 @@ def render_studio_dubbing_mix(
 
     # Pre-load & parallel formant-preserving Time-Fit (`rubberband`) using 6 workers (6x faster on long videos)
     preloaded_pcm: dict = {}
+    # 30/11/2026 sync fix: mono original for onset detection (shared read-only).
+    orig_mono = np.mean(orig_stereo, axis=1).astype(np.float32)
 
     def _prepare_cue(idx_s):
         idx, s = idx_s
@@ -2024,30 +2088,34 @@ def render_studio_dubbing_mix(
         if len(pcm) < 480:
             return idx, None
 
+        # 30/11/2026 sync fix: anchor the slot to the DETECTED speech onset,
+        # not the subtitle start (subtitles lead the mouth by ~0.3s). The onset
+        # is stored on the seg so the placement loop uses the same anchor.
+        onset = _detect_orig_onset_48k(orig_mono, orig_start, orig_end, sr=sr)
+        s["_onset_sec"] = onset
         next_orig_start = float(segs[idx + 1].get("start", total_samples / float(sr))) if idx + 1 < total_cues else (total_samples / float(sr) + 1.5)
         trailing_gap = max(0.0, next_orig_start - orig_end)
         borrow_trail = min(0.34, max(0.0, trailing_gap - 0.05) * 0.85)
-        est_slot = max(0.22, (orig_end + borrow_trail) - orig_start)
+        est_slot = max(0.22, (orig_end + borrow_trail) - onset)
         tts_dur = len(pcm) / float(sr)
-        max_stretch = 1.36 if trailing_gap < 0.08 else 1.28
-        if tts_dur > est_slot * 1.025:
-            ratio = min(max_stretch, tts_dur / est_slot)
-            if ratio > 1.02:
-                stretched_wav = os.path.join(tmp_dir, f"cue_fit48k_{idx:04d}.wav")
-                tf_filters = build_tempo_pitch_filters(ff, tempo=ratio, pitch_st=0.0, sample_rate=sr)
-                cmd_fit = [
-                    ff, "-y", "-hide_banner", "-loglevel", "error",
-                    "-i", cue_wav,
-                    "-af", ",".join(tf_filters),
-                    "-ar", str(sr), "-ac", "1", "-c:a", "pcm_s16le",
-                    stretched_wav,
-                ]
-                r_fit = subprocess.run(cmd_fit, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=CREATE_NO_WINDOW, check=False)
-                if r_fit.returncode == 0 and os.path.isfile(stretched_wav) and os.path.getsize(stretched_wav) > 256:
-                    pcm_fit, _ = sf.read(stretched_wav, dtype="float32", always_2d=False)
-                    if getattr(pcm_fit, "ndim", 1) > 1:
-                        pcm_fit = np.mean(pcm_fit, axis=1)
-                    pcm = trim_pcm_silence_48k(np.asarray(pcm_fit, dtype=np.float32), sr=sr)
+        fit_tempo = _fit_tempo_for_slot(tts_dur, est_slot, trailing_gap)
+        if fit_tempo is not None:
+            stretched_wav = os.path.join(tmp_dir, f"cue_fit48k_{idx:04d}.wav")
+            tf_filters = build_tempo_pitch_filters(ff, tempo=fit_tempo, pitch_st=0.0, sample_rate=sr)
+            cmd_fit = [
+                ff, "-y", "-hide_banner", "-loglevel", "error",
+                "-i", cue_wav,
+                "-af", ",".join(tf_filters),
+                "-ar", str(sr), "-ac", "1", "-c:a", "pcm_s16le",
+                stretched_wav,
+            ]
+            r_fit = subprocess.run(cmd_fit, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=CREATE_NO_WINDOW, check=False)
+            if r_fit.returncode == 0 and os.path.isfile(stretched_wav) and os.path.getsize(stretched_wav) > 256:
+                pcm_fit, _ = sf.read(stretched_wav, dtype="float32", always_2d=False)
+                if getattr(pcm_fit, "ndim", 1) > 1:
+                    pcm_fit = np.mean(pcm_fit, axis=1)
+                pcm = trim_pcm_silence_48k(np.asarray(pcm_fit, dtype=np.float32), sr=sr)
+                s["_fit_tempo"] = fit_tempo
         return idx, pcm
 
     fit_done = 0
@@ -2070,8 +2138,11 @@ def render_studio_dubbing_mix(
             s["dub_end"] = orig_end
             continue
 
-        # Never start dubbing BEFORE the speaker actually begins speaking (orig_start)
-        ideal_start_sec = max(cursor_sample / float(sr), orig_start)
+        # 30/11/2026 sync fix: anchor to the detected speech onset (stored by
+        # _prepare_cue); fall back to the subtitle start if onset is unknown.
+        # Never place before orig_start - 0.05s (onset detector already clamps).
+        onset_sec = float(s.get("_onset_sec", orig_start))
+        ideal_start_sec = max(cursor_sample / float(sr), onset_sec)
         start_pos = int(round(ideal_start_sec * sr))
 
         next_orig_start = float(segs[idx + 1].get("start", total_samples / float(sr))) if idx + 1 < total_cues else (total_samples / float(sr) + 1.5)
@@ -2081,27 +2152,34 @@ def render_studio_dubbing_mix(
         slot_dur = elastic_end_sec - (start_pos / float(sr))
         tts_dur = len(pcm) / float(sr)
 
-        # Only re-fit sequentially if cursor_sample pushed ideal_start_sec past orig_start
-        max_stretch = 1.36 if trailing_gap < 0.08 else 1.28
+        # Re-fit sequentially ONLY if the slot shrank after _prepare_cue (e.g.
+        # the cursor pushed the start past the onset) AND the needed tempo
+        # differs from the tempo already applied — never double-fit a cue.
+        # 30/11/2026 sync fix.
         cue_wav = s.get("cue_wav_48k")
-        if ideal_start_sec > orig_start + 0.05 and tts_dur > slot_dur * 1.04 and cue_wav:
-            ratio = min(max_stretch, tts_dur / slot_dur)
-            if ratio > 1.03:
-                stretched_wav = os.path.join(tmp_dir, f"cue_refit48k_{idx:04d}.wav")
-                tf_filters = build_tempo_pitch_filters(ff, tempo=ratio, pitch_st=0.0, sample_rate=sr)
-                cmd_fit = [
-                    ff, "-y", "-hide_banner", "-loglevel", "error",
-                    "-i", cue_wav,
-                    "-af", ",".join(tf_filters),
-                    "-ar", str(sr), "-ac", "1", "-c:a", "pcm_s16le",
-                    stretched_wav,
-                ]
-                r_fit = subprocess.run(cmd_fit, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=CREATE_NO_WINDOW, check=False)
-                if r_fit.returncode == 0 and os.path.isfile(stretched_wav) and os.path.getsize(stretched_wav) > 256:
-                    pcm_fit, _ = sf.read(stretched_wav, dtype="float32", always_2d=False)
-                    if getattr(pcm_fit, "ndim", 1) > 1:
-                        pcm_fit = np.mean(pcm_fit, axis=1)
-                    pcm = trim_pcm_silence_48k(np.asarray(pcm_fit, dtype=np.float32), sr=sr)
+        refit_tempo = _fit_tempo_for_slot(tts_dur, slot_dur, trailing_gap)
+        prev_tempo = s.get("_fit_tempo")
+        if (
+            refit_tempo is not None
+            and cue_wav
+            and (prev_tempo is None or abs(refit_tempo - float(prev_tempo)) > 0.02)
+        ):
+            stretched_wav = os.path.join(tmp_dir, f"cue_refit48k_{idx:04d}.wav")
+            tf_filters = build_tempo_pitch_filters(ff, tempo=refit_tempo, pitch_st=0.0, sample_rate=sr)
+            cmd_fit = [
+                ff, "-y", "-hide_banner", "-loglevel", "error",
+                "-i", cue_wav,
+                "-af", ",".join(tf_filters),
+                "-ar", str(sr), "-ac", "1", "-c:a", "pcm_s16le",
+                stretched_wav,
+            ]
+            r_fit = subprocess.run(cmd_fit, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=CREATE_NO_WINDOW, check=False)
+            if r_fit.returncode == 0 and os.path.isfile(stretched_wav) and os.path.getsize(stretched_wav) > 256:
+                pcm_fit, _ = sf.read(stretched_wav, dtype="float32", always_2d=False)
+                if getattr(pcm_fit, "ndim", 1) > 1:
+                    pcm_fit = np.mean(pcm_fit, axis=1)
+                pcm = trim_pcm_silence_48k(np.asarray(pcm_fit, dtype=np.float32), sr=sr)
+                s["_fit_tempo"] = refit_tempo
 
         # Place full un-chopped sentence cleanly into timeline (NEVER slice mid-word!)
         end_pos = start_pos + len(pcm)

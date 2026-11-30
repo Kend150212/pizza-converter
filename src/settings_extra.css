@@ -2191,6 +2191,12 @@ body.light-theme #perm-banner .row-sub {
   border-color: rgba(56, 189, 248, 0.45);
 }
 
+.badge-iqiyi {
+  background: rgba(16, 185, 129, 0.18);
+  color: #34d399;
+  border-color: rgba(16, 185, 129, 0.45);
+}
+
 .badge-generic {
   background: rgba(45, 212, 191, 0.14);
   color: #5eead4;

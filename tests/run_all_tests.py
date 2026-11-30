@@ -25,17 +25,26 @@ from test_tier2_boundaries import TestTier2Boundaries
 from test_tier3_interactions import TestTier3Interactions
 from test_tier4_scenarios import TestTier4Scenarios
 from test_cloud_only_dubbing import TestCloudOnlyDubbing
+# 30/11/2026 — Tier 5 grew: Cloud-Only Dubbing + Dubbing Sync Fix + iQIYI Downloader.
+from test_dubbing_sync import TestDetectOrigOnset, TestFitTempoForSlot, TestRenderStudioDubbingMixSync
+from test_iqiyi_downloader import TestIqiyiDownloader
 
 def run_suite(tiers=None, verbose=False, json_output=False):
     suite = unittest.TestSuite()
     loader = unittest.TestLoader()
+
+    # Tier 5: feature-extension tests added after the 4-tier suite.
+    tier5_suite = unittest.TestSuite()
+    for _tc in (TestCloudOnlyDubbing, TestDetectOrigOnset, TestFitTempoForSlot,
+                TestRenderStudioDubbingMixSync, TestIqiyiDownloader):
+        tier5_suite.addTests(loader.loadTestsFromTestCase(_tc))
 
     tier_map = {
         1: ("Tier 1: Feature Coverage", loader.loadTestsFromTestCase(TestTier1FeatureCoverage)),
         2: ("Tier 2: Boundary & Corner Cases", loader.loadTestsFromTestCase(TestTier2Boundaries)),
         3: ("Tier 3: Cross-Feature Interactions", loader.loadTestsFromTestCase(TestTier3Interactions)),
         4: ("Tier 4: Real-World Scenarios", loader.loadTestsFromTestCase(TestTier4Scenarios)),
-        5: ("Cloud-Only Dubbing", loader.loadTestsFromTestCase(TestCloudOnlyDubbing))
+        5: ("Tier 5: Dubbing & Downloader Extensions", tier5_suite)
     }
 
     selected_tiers = tiers if tiers else [1, 2, 3, 4, 5]

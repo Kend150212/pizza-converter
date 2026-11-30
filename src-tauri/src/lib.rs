@@ -321,6 +321,7 @@ pub fn run() {
             video_downloader::video_dl_install_tool,
             video_downloader::video_dl_resolve_url,
             video_downloader::video_dl_start,
+            video_downloader::video_dl_list_iqiyi_episodes,
             video_downloader::video_dl_cancel,
             video_downloader::video_dl_get_history,
             video_downloader::video_dl_delete_history,

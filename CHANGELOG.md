@@ -2,6 +2,16 @@
 
 All notable changes to Pizza Converter. Format: date, what changed, why (short).
 
+## [1.0.8.1] - 2026-11-30
+
+### Added
+- iQIYI (iq.com) downloads in Video Downloader (Ken order 30/11/2026): PhantomJS 2.1.1 now ships bundled with the app (`tools/phantomjs.exe` -> installed next to the exe) so yt-dlp's iq.com extractor can run the signature JavaScript — previously every iq.com download failed with "PhantomJS not found" (the PC had yt-dlp + aria2c but no PhantomJS). Paste an iq.com album link and the app lists every episode (28 for Key to the Phoenix Heart); free episodes download, VIP / preview-only episodes are labelled "VIP — login required" and skipped, never retried and never reported as a failure. Single-episode links download just that episode. Env check reports PhantomJS status so the UI says plainly when it is missing.
+- Dubbing lip-sync fix (Ken order 30/11/2026): cues are now anchored to the DETECTED original speech onset instead of the subtitle start (subtitles lead the mouth by ~0.3s — measured median -0.34s on the Beats Studio Pro review), and time-fit is two-way — short TTS cues are slowed down to 0.85x min to fill their slot instead of ending early, long cues are sped up as before (caps 1.28x / 1.36x). Never double-fits a cue. (`tts_provider.py`: `_detect_orig_onset_48k`, `_fit_tempo_for_slot`)
+
+### Tests
+- Python suite: 110/110 pass (2026-11-30) — 91 existing + 4 Cloud-Only Dubbing + 11 new Dubbing Sync Fix (onset detection, two-way tempo, end-to-end mix placement) + 4 new iQIYI Downloader (bundled PhantomJS 2.1.1, real 28-episode album fixture, VIP-skipped classification, album URL detection). Live E2E with a real cloud key NOT run: no ElevenLabs / OpenAI / Gemini key exists in the OS Vault on this PC.
+- Rust: cargo test --release (src-tauri package): 66/66 pass (lib 31 incl. 5 new iQIYI tests, hotkey 9, quick download 8, video downloader 18). Workspace-root run stops at crates/engine lib: 8 pre-existing failures — stale Pro-gating tests vs the current Free matrix on HEAD (output_requires_pro / input_requires_pro return false, IMAGE_TO_PDF_REQUIRES_PRO is false); engine code untouched by this change, fix needs a product decision on the Free/Pro matrix, out of scope here.
+
 ## [1.0.8.0] - 2026-11-29
 
 ### Added

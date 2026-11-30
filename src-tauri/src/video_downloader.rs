@@ -31,6 +31,12 @@ pub struct VideoDlEnvStatus {
     pub ffmpeg_found: bool,
     pub ffmpeg_path: Option<String>,
     pub ffmpeg_version: Option<String>,
+    // 30/11/2026 — iQIYI integration: yt-dlp's iq.com extractor runs signature
+    // JavaScript through PhantomJS. Without it every iq.com download fails with
+    // "PhantomJS not found" (the exact error Ken hit 30/11/2026).
+    pub phantomjs_found: bool,
+    pub phantomjs_path: Option<String>,
+    pub phantomjs_version: Option<String>,
     pub install_hint_windows: String,
     pub install_hint_macos: String,
     pub default_output_dir: Option<String>,
@@ -515,6 +521,89 @@ fn get_binary_version(path: &Path, arg: &str) -> Option<String> {
     None
 }
 
+/// Locate `phantomjs` (required by yt-dlp's iQIYI extractor to run the
+/// signature JavaScript that turns an iq.com page into a real stream URL).
+/// Mirrors `find_aria2c`. 30/11/2026: PhantomJS 2.1.1 ships bundled with the
+/// app (`tools/phantomjs.exe` -> installed next to `pizza-converter.exe`).
+pub fn find_phantomjs() -> Option<PathBuf> {
+    // 1. Explicit environment variable override
+    if let Ok(p) = std::env::var("PIE_PHANTOMJS") {
+        let pb = PathBuf::from(&p);
+        if pb.is_file() {
+            return Some(pb);
+        }
+    }
+
+    // 2. Application executable directory (bundled copy)
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            for name in ["phantomjs", "phantomjs.exe"] {
+                let p = dir.join(name);
+                if p.is_file() {
+                    return Some(p);
+                }
+            }
+            if let Some(contents) = dir.parent() {
+                let res = contents.join("Resources").join("phantomjs");
+                if res.is_file() {
+                    return Some(res);
+                }
+            }
+        }
+    }
+
+    // 3. Application Data bin directory (app-managed helper binaries)
+    if let Some(local_data) = dirs::data_local_dir() {
+        for app_folder in ["NeelFlow.PizzaConverter", "Pizza-Converter", "pizza-converter", "Pizza Converter"] {
+            let p = local_data.join(app_folder).join("bin").join(if cfg!(windows) { "phantomjs.exe" } else { "phantomjs" });
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+
+    // 4. System PATH search
+    if let Some(paths) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&paths) {
+            for name in ["phantomjs", "phantomjs.exe"] {
+                let cand = dir.join(name);
+                if cand.is_file() {
+                    return Some(cand);
+                }
+            }
+        }
+    }
+
+    None
+}
+
+/// Prepend `dirs` to the child process PATH (yt-dlp finds PhantomJS via PATH;
+/// aria2c is resolved the same way). 30/11/2026 — iQIYI integration.
+pub fn prepend_dirs_to_child_path(cmd: &mut std::process::Command, dirs: &[PathBuf]) {
+    let cur_path = std::env::var_os("PATH").unwrap_or_default();
+    let mut joined = std::env::split_paths(&cur_path).collect::<Vec<_>>();
+    for d in dirs.iter().rev() {
+        if !d.as_os_str().is_empty() && !joined.contains(d) {
+            joined.insert(0, d.clone());
+        }
+    }
+    if let Ok(new_path) = std::env::join_paths(joined) {
+        cmd.env("PATH", new_path);
+    }
+}
+
+/// Build a yt-dlp command with the bundled PhantomJS discoverable on PATH.
+/// Use for EVERY yt-dlp invocation so iq.com links work anywhere in the app.
+pub fn create_ytdlp_command(ytdlp_bin: &Path) -> std::process::Command {
+    let mut cmd = create_command(ytdlp_bin);
+    if let Some(ph) = find_phantomjs() {
+        if let Some(parent) = ph.parent() {
+            prepend_dirs_to_child_path(&mut cmd, &[parent.to_path_buf()]);
+        }
+    }
+    cmd
+}
+
 // ---------------------------------------------------------------------------
 // Environment Check & Tool Installation Commands
 // ---------------------------------------------------------------------------
@@ -526,6 +615,12 @@ pub async fn video_dl_check_env(app: AppHandle) -> Result<VideoDlEnvStatus, Stri
 
     let ffmpeg_path = find_ffmpeg();
     let ffmpeg_version = ffmpeg_path.as_deref().and_then(|p| get_binary_version(p, "-version"));
+
+    // 30/11/2026 — iQIYI integration: report PhantomJS so the UI can say
+    // plainly "PhantomJS missing — iQIYI downloads need it" instead of
+    // surfacing yt-dlp's cryptic "PhantomJS not found" error.
+    let phantomjs_path = find_phantomjs();
+    let phantomjs_version = phantomjs_path.as_deref().and_then(|p| get_binary_version(p, "--version"));
 
     let cfg = crate::config::load(&app);
     let default_dir = if !cfg.video_dl_output_dir.trim().is_empty() {
@@ -543,6 +638,9 @@ pub async fn video_dl_check_env(app: AppHandle) -> Result<VideoDlEnvStatus, Stri
         ffmpeg_found: ffmpeg_path.is_some(),
         ffmpeg_path: ffmpeg_path.map(|p| p.to_string_lossy().to_string()),
         ffmpeg_version,
+        phantomjs_found: phantomjs_path.is_some(),
+        phantomjs_path: phantomjs_path.map(|p| p.to_string_lossy().to_string()),
+        phantomjs_version,
         install_hint_windows: "winget install --id yt-dlp.yt-dlp -e --accept-package-agreements --accept-source-agreements\nwinget install --id Gyan.FFmpeg -e --accept-package-agreements --accept-source-agreements".to_string(),
         install_hint_macos: "brew install yt-dlp ffmpeg".to_string(),
         default_output_dir,
@@ -663,6 +761,11 @@ pub fn classify_platform(url: &str) -> String {
         "instagram".to_string()
     } else if lower.contains("twitter.com") || lower.contains("x.com") || lower.contains("://t.co/") {
         "twitter".to_string()
+    } else if lower.contains("iq.com") || lower.contains("iqiyi.com") {
+        // 30/11/2026 — iQIYI integration (Ken order): iq.com URLs are valid
+        // download targets; previously they fell through to "other" and were
+        // rejected as invalid URLs.
+        "iqiyi".to_string()
     } else {
         "other".to_string()
     }
@@ -1066,6 +1169,201 @@ pub fn is_channel_or_playlist_url(url: &str) -> bool {
         || lower.contains("/channel/")
         || lower.contains("/c/")
         || lower.contains("/user/")
+        // 30/11/2026 — iQIYI integration: an iq.com album page is a playlist
+        // (28 episodes for Key to the Phoenix Heart); a single /play/ episode is not.
+        || ((lower.contains("iq.com") || lower.contains("iqiyi.com")) && lower.contains("/album/"))
+}
+
+/// iQIYI (iq.com) album / episode support — 30/11/2026, Ken order.
+/// Paste an iq.com album link -> list every episode; free episodes download,
+/// VIP / preview-only episodes are labelled "VIP — login required" and skipped,
+/// never retried and never reported as a download failure.
+/// Verified 30/11/2026 on Key to the Phoenix Heart (28 episodes): EP1-EP5 free
+/// full episodes (44-46 min, up to 720P), EP6+ VIP ("No video formats found").
+/// yt-dlp's iq.com extractor needs PhantomJS to run the signature JavaScript.
+/// NOTE: `yt-dlp --flat-playlist -J` entries carry NO VIP flag, so availability
+/// is probed per episode (see `probe_iqiyi_episode_free`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IqiyiEpisode {
+    pub index: usize,
+    pub id: String,
+    pub title: String,
+    pub url: String,
+    pub vip: bool,
+}
+
+pub fn is_iqiyi_url(url: &str) -> bool {
+    let lower = url.to_lowercase();
+    lower.contains("iq.com") || lower.contains("iqiyi.com")
+}
+
+pub fn is_iqiyi_album_url(url: &str) -> bool {
+    is_iqiyi_url(url) && url.to_lowercase().contains("/album/")
+}
+
+/// Parse `yt-dlp --flat-playlist -J` JSON into episode entries.
+/// Accepts both the playlist shape (`{ entries: [...] }`) and the single-video
+/// shape (`{ id, title, webpage_url }`) yt-dlp returns for one /play/ link.
+pub fn parse_iqiyi_flat_playlist_json(text: &str) -> Result<Vec<IqiyiEpisode>, String> {
+    let v: serde_json::Value =
+        serde_json::from_str(text).map_err(|e| format!("Invalid playlist JSON: {e}"))?;
+    let mut eps: Vec<IqiyiEpisode> = Vec::new();
+    if let Some(entries) = v.get("entries").and_then(|e| e.as_array()) {
+        for (i, e) in entries.iter().enumerate() {
+            let id = e.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+            if id.is_empty() {
+                continue;
+            }
+            let title = e.get("title").and_then(|x| x.as_str()).unwrap_or("").to_string();
+            let url = e
+                .get("url")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string();
+            let url = if url.is_empty() {
+                format!("https://www.iq.com/play/{id}")
+            } else {
+                url
+            };
+            eps.push(IqiyiEpisode { index: i + 1, id, title, url, vip: false });
+        }
+    } else if let Some(id) = v.get("id").and_then(|x| x.as_str()) {
+        let title = v.get("title").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let url = v
+            .get("webpage_url")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string();
+        let url = if url.is_empty() {
+            format!("https://www.iq.com/play/{id}")
+        } else {
+            url
+        };
+        eps.push(IqiyiEpisode { index: 1, id: id.to_string(), title, url, vip: false });
+    }
+    if eps.is_empty() {
+        return Err("Playlist JSON contained no episodes".to_string());
+    }
+    Ok(eps)
+}
+
+/// True when yt-dlp reports no downloadable stream for an iQIYI episode
+/// (VIP-only / preview-only without a VIP login).
+pub fn is_iqiyi_vip_error(stderr_text: &str) -> bool {
+    let lower = stderr_text.to_lowercase();
+    lower.contains("no video formats found") && lower.contains("[iq.com]")
+}
+
+/// Extract the episode ids yt-dlp failed on with "No video formats found".
+/// e.g. "ERROR: [iq.com] 25z5h9gluqc: No video formats found!" -> ["25z5h9gluqc"].
+pub fn iqiyi_vip_skipped_ids(stderr_text: &str) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    for line in stderr_text.lines() {
+        if !is_iqiyi_vip_error(line) {
+            continue;
+        }
+        if let Some(rest) = line.split("[iq.com]").nth(1) {
+            let id = rest
+                .trim()
+                .trim_start_matches(':')
+                .trim()
+                .split([':', ' '])
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if !id.is_empty() && !ids.iter().any(|x| x == &id) {
+                ids.push(id);
+            }
+        }
+    }
+    ids
+}
+
+/// Probe one iQIYI episode for a downloadable free stream.
+/// Returns true when yt-dlp lists formats (free episode).
+fn probe_iqiyi_episode_free(ytdlp_bin: &Path, episode_url: &str) -> bool {
+    let mut cmd = create_ytdlp_command(ytdlp_bin);
+    cmd.args([
+        "--no-warnings",
+        "--simulate",
+        "--no-download",
+        "--socket-timeout",
+        "15",
+        "-F",
+        episode_url,
+    ]);
+    cmd.stdout(std::process::Stdio::null());
+    cmd.stderr(std::process::Stdio::piped());
+    match cmd.output() {
+        Ok(out) => {
+            let err = String::from_utf8_lossy(&out.stderr);
+            out.status.success() && !is_iqiyi_vip_error(&err)
+        }
+        Err(_) => false,
+    }
+}
+
+/// List every episode of an iQIYI album (or a single episode) with its VIP flag.
+/// Free episodes have a downloadable stream; VIP episodes have none without a
+/// VIP login and are returned with `vip: true` so the UI can label + skip them.
+#[tauri::command]
+pub async fn video_dl_list_iqiyi_episodes(url: String) -> Result<Vec<IqiyiEpisode>, String> {
+    let url = url.trim().to_string();
+    if !is_iqiyi_url(&url) {
+        return Err("URL is not an iQIYI (iq.com) link".to_string());
+    }
+    let ytdlp_bin = find_ytdlp().ok_or_else(|| {
+        "yt-dlp executable was not found. Please install it using winget (Windows) or brew (macOS).".to_string()
+    })?;
+    if find_phantomjs().is_none() {
+        return Err(
+            "PhantomJS is required to list iQIYI episodes (yt-dlp needs it to read iq.com). It ships with Pizza Converter — please update to the latest version."
+                .to_string(),
+        );
+    }
+    let ytdlp_for_list = ytdlp_bin.clone();
+    let url_for_list = url.clone();
+    let list_out = tauri::async_runtime::spawn_blocking(move || {
+        let mut cmd = create_ytdlp_command(&ytdlp_for_list);
+        cmd.args([
+            "--no-warnings",
+            "--flat-playlist",
+            "-J",
+            "--socket-timeout",
+            "15",
+            &url_for_list,
+        ]);
+        cmd.stdout(std::process::Stdio::piped());
+        cmd.stderr(std::process::Stdio::piped());
+        cmd.output().map_err(|e| format!("Failed to run yt-dlp: {e}"))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    if !list_out.status.success() {
+        let err = String::from_utf8_lossy(&list_out.stderr);
+        return Err(format!("Could not list iQIYI episodes: {}", err.trim()));
+    }
+    let text = String::from_utf8_lossy(&list_out.stdout);
+    let mut episodes = parse_iqiyi_flat_playlist_json(&text)?;
+    // Probe availability concurrently (6 at a time): each probe runs the
+    // PhantomJS signature (~5-20s), so a 28-episode album takes ~1 min.
+    let ytdlp_for_probe = ytdlp_bin.clone();
+    std::thread::scope(|scope| {
+        for chunk in episodes.chunks_mut(6) {
+            let mut handles = Vec::new();
+            for ep in chunk.iter() {
+                let bin = ytdlp_for_probe.clone();
+                let ep_url = ep.url.clone();
+                handles.push(scope.spawn(move || probe_iqiyi_episode_free(&bin, &ep_url)));
+            }
+            for (ep, h) in chunk.iter_mut().zip(handles) {
+                let free = h.join().unwrap_or(false);
+                ep.vip = !free;
+            }
+        }
+    });
+    Ok(episodes)
 }
 
 /// Normalize YouTube channel URLs so that the entire `/videos` catalogue is extracted
@@ -1485,6 +1783,20 @@ pub fn classify_yt_dlp_error(stderr_text: &str, return_code: i32) -> (String, St
         (
             "UnsupportedUrl".to_string(),
             "The provided URL is not supported by the video extractor engine.".to_string(),
+        )
+    } else if lower.contains("no video formats found") && lower.contains("[iq.com]") {
+        // 30/11/2026 — iQIYI integration: VIP / preview-only episodes have no
+        // free stream. This is NOT a download failure — the episode is skipped.
+        (
+            "IqiyiVip".to_string(),
+            "This iQIYI episode is VIP-only (or preview-only) and has no free stream. Pizza Converter downloads free episodes only; watch VIP episodes in a browser with a VIP account.".to_string(),
+        )
+    } else if lower.contains("phantomjs not found") {
+        // 30/11/2026 — iQIYI integration: the exact error Ken hit 30/11/2026
+        // (PC had yt-dlp but no PhantomJS). Say plainly what is missing.
+        (
+            "MissingPhantomJS".to_string(),
+            "PhantomJS is required to download from iQIYI (iq.com). It ships with Pizza Converter — please update to the latest version.".to_string(),
         )
     } else if lower.contains("interrupted by user") || return_code == -15 || return_code == 1 {
         if lower.contains("cancel") {
@@ -1989,13 +2301,19 @@ async fn spawn_video_download_task(
         };
 
         let mut cmd = create_command(&ytdlp_bin);
+        // Prepend helper-binary dirs (aria2c, PhantomJS) so the child yt-dlp
+        // finds them on PATH. 30/11/2026: PhantomJS is what makes iq.com work.
+        let mut path_dirs: Vec<PathBuf> = Vec::new();
         if let Some(ref aria_dir) = aria2c_dir_opt {
-            let cur_path = std::env::var_os("PATH").unwrap_or_default();
-            let mut joined = std::env::split_paths(&cur_path).collect::<Vec<_>>();
-            joined.insert(0, aria_dir.clone());
-            if let Ok(new_path) = std::env::join_paths(joined) {
-                cmd.env("PATH", new_path);
+            path_dirs.push(aria_dir.clone());
+        }
+        if let Some(ph) = find_phantomjs() {
+            if let Some(ph_dir) = ph.parent() {
+                path_dirs.push(ph_dir.to_path_buf());
             }
+        }
+        if !path_dirs.is_empty() {
+            prepend_dirs_to_child_path(&mut cmd, &path_dirs);
         }
         cmd.args(&cli_args);
         cmd.stdout(std::process::Stdio::piped());
@@ -2514,7 +2832,7 @@ async fn spawn_video_download_task(
                 stage: "Transcribing with Whisper AI...".to_string(),
             });
 
-            let mut probe_cmd = create_command(&ytdlp_bin);
+            let mut probe_cmd = create_ytdlp_command(&ytdlp_bin);
             probe_cmd.args([
                 "--no-warnings",
                 "--no-playlist",
@@ -2552,7 +2870,7 @@ async fn spawn_video_download_task(
             let tmp_dir = stage_dir_buf.join("whisper_fallback");
             let _ = std::fs::create_dir_all(&tmp_dir);
             let tmp_audio_tpl = tmp_dir.join(format!("{safe_stem}.%(ext)s"));
-            let mut audio_cmd = create_command(&ytdlp_bin);
+            let mut audio_cmd = create_ytdlp_command(&ytdlp_bin);
             audio_cmd.args(&[
                 "--no-warnings",
                 "--no-playlist",
@@ -2639,8 +2957,19 @@ async fn spawn_video_download_task(
             }
         }
 
+        // 30/11/2026 — iQIYI integration: episodes yt-dlp skipped with
+        // "No video formats found" are VIP-only, NOT failures. A playlist
+        // where some episodes downloaded and the rest are VIP is a success
+        // with skips (yt-dlp --ignore-errors already keeps going).
+        let vip_skipped_ids = iqiyi_vip_skipped_ids(&stderr_output);
+        let playlist_partial_ok = !is_transcript_req
+            && !final_file_path.is_empty()
+            && Path::new(&final_file_path).exists()
+            && is_channel_or_playlist_url(&url_clone)
+            && !vip_skipped_ids.is_empty();
         let is_success = (!is_transcript_req && exit_code == 0 && !final_file_path.is_empty() && Path::new(&final_file_path).exists())
-            || (is_transcript_req && has_sub_file && !final_file_path.is_empty() && Path::new(&final_file_path).exists());
+            || (is_transcript_req && has_sub_file && !final_file_path.is_empty() && Path::new(&final_file_path).exists())
+            || playlist_partial_ok;
 
         if is_success {
             let file_size_bytes = if !final_file_path.is_empty() {
@@ -2672,7 +3001,10 @@ async fn spawn_video_download_task(
 
             let _ = app_clone.emit("video-download-complete", serde_json::json!({
                 "task_id": task_id_clone,
-                "item": completed_item
+                "item": completed_item,
+                // 30/11/2026 — iQIYI: VIP episodes skipped (not failures).
+                "vip_skipped": vip_skipped_ids.len(),
+                "vip_skipped_ids": vip_skipped_ids
             }));
             crate::task_queue::remove_task(&app_clone, &task_id_clone);
         } else {
@@ -3065,5 +3397,108 @@ mod tests {
 
         let srt_args = build_ytdlp_args("https://youtu.be/dQw4w9WgXcQ", "srt", "C:/Downloads", None, false, None);
         assert!(!srt_args.contains(&"--concurrent-fragments".to_string()));
+    }
+
+    // --- iQIYI (iq.com) integration — 30/11/2026, Ken order ---
+
+    #[test]
+    fn test_iqiyi_platform_classification() {
+        assert_eq!(
+            classify_platform("https://www.iq.com/play/key-to-the-phoenix-heart-episode-1-1fkwu7785kk"),
+            "iqiyi"
+        );
+        assert_eq!(
+            classify_platform("https://www.iq.com/album/key-to-the-phoenix-heart-2026-25lwyc1zim1"),
+            "iqiyi"
+        );
+        assert!(is_valid_video_url("https://www.iq.com/play/key-to-the-phoenix-heart-episode-1-1fkwu7785kk"));
+        assert!(is_iqiyi_url("https://www.iq.com/play/abc123"));
+        assert!(is_iqiyi_album_url("https://www.iq.com/album/key-to-the-phoenix-heart-2026-25lwyc1zim1"));
+        assert!(!is_iqiyi_album_url("https://www.iq.com/play/abc123"));
+    }
+
+    #[test]
+    fn test_iqiyi_album_is_playlist_single_episode_is_not() {
+        assert!(is_channel_or_playlist_url(
+            "https://www.iq.com/album/key-to-the-phoenix-heart-2026-25lwyc1zim1"
+        ));
+        assert!(!is_channel_or_playlist_url(
+            "https://www.iq.com/play/key-to-the-phoenix-heart-episode-1-1fkwu7785kk"
+        ));
+        // Album downloads must NOT get --no-playlist; single episodes must.
+        let album_args = build_ytdlp_args(
+            "https://www.iq.com/album/key-to-the-phoenix-heart-2026-25lwyc1zim1",
+            "best",
+            "C:/Downloads",
+            None,
+            false,
+            None,
+        );
+        assert!(!album_args.contains(&"--no-playlist".to_string()));
+        let ep_args = build_ytdlp_args(
+            "https://www.iq.com/play/key-to-the-phoenix-heart-episode-1-1fkwu7785kk",
+            "best",
+            "C:/Downloads",
+            None,
+            false,
+            None,
+        );
+        assert!(ep_args.contains(&"--no-playlist".to_string()));
+    }
+
+    #[test]
+    fn test_parse_iqiyi_flat_playlist_json() {
+        let fixture = r#"{"id": "25lwyc1zim1", "title": "Key to the Phoenix Heart",
+            "entries": [
+                {"id": "1fkwu7785kk", "title": "第1集", "url": "https://www.iq.com/play/key-to-the-phoenix-heart-episode-1-1fkwu7785kk?lang=en_us"},
+                {"id": "1qvi110na9o", "title": "第6集", "url": "https://www.iq.com/play/key-to-the-phoenix-heart-episode-6-1qvi110na9o?lang=en_us"},
+                {"id": "25z5h9gluqc", "title": "第7集", "url": "https://www.iq.com/play/key-to-the-phoenix-heart-episode-7-25z5h9gluqc?lang=en_us"}
+            ]}"#;
+        let eps = parse_iqiyi_flat_playlist_json(fixture).expect("fixture must parse");
+        assert_eq!(eps.len(), 3);
+        assert_eq!(eps[0].index, 1);
+        assert_eq!(eps[0].id, "1fkwu7785kk");
+        assert_eq!(eps[1].id, "1qvi110na9o");
+        assert_eq!(eps[2].index, 3);
+        assert!(eps.iter().all(|e| !e.vip), "flat-playlist carries no VIP flag; probing sets it");
+        // Single-video shape (one /play/ link) parses to a 1-episode list.
+        let single = r#"{"id": "1fkwu7785kk", "title": "第1集", "webpage_url": "https://www.iq.com/play/abc"}"#;
+        let one = parse_iqiyi_flat_playlist_json(single).expect("single must parse");
+        assert_eq!(one.len(), 1);
+        assert_eq!(one[0].id, "1fkwu7785kk");
+        assert!(parse_iqiyi_flat_playlist_json("{}").is_err());
+    }
+
+    #[test]
+    fn test_iqiyi_vip_error_classification() {
+        // VIP / preview-only episode: labelled IqiyiVip, NOT a generic failure.
+        let (cat, msg) = classify_yt_dlp_error(
+            "ERROR: [iq.com] 25z5h9gluqc: No video formats found!",
+            1,
+        );
+        assert_eq!(cat, "IqiyiVip");
+        assert!(msg.contains("VIP"));
+        // Same text without the iq.com marker is not an iQIYI VIP case.
+        let (cat2, _) = classify_yt_dlp_error("ERROR: No video formats found!", 1);
+        assert_ne!(cat2, "IqiyiVip");
+        // Missing PhantomJS gets its own clear category (Ken's exact error 30/11).
+        let (cat3, msg3) = classify_yt_dlp_error(
+            "ERROR: [iq.com] 1fkwu7785kk: PhantomJS not found, Please download it",
+            1,
+        );
+        assert_eq!(cat3, "MissingPhantomJS");
+        assert!(msg3.contains("PhantomJS"));
+    }
+
+    #[test]
+    fn test_iqiyi_vip_skipped_ids() {
+        let stderr = "ERROR: [iq.com] 1fkwu7785kk: Downloading webpage\n\
+                      [download] Downloading video 1 of 28\n\
+                      ERROR: [iq.com] 1qvi110na9o: No video formats found!\n\
+                      ERROR: [iq.com] 25z5h9gluqc: No video formats found!\n\
+                      ERROR: [iq.com] 1qvi110na9o: No video formats found!";
+        let ids = iqiyi_vip_skipped_ids(stderr);
+        assert_eq!(ids, vec!["1qvi110na9o".to_string(), "25z5h9gluqc".to_string()]);
+        assert!(iqiyi_vip_skipped_ids("all good, no errors").is_empty());
     }
 }
