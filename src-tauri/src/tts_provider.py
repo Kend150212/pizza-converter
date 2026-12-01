@@ -2204,6 +2204,308 @@ def evaluate_dub_sync(orig_segs, dub_segs, windows=None):
             "status": status}
 
 
+# ---------------------------------------------------------------------------
+# Dub sidecars: SRT + JSON manifest (01/12/2026, Ken order)
+# ---------------------------------------------------------------------------
+# After every successful dub the app saves two files next to the dubbed
+# video (`<stem>_dub_<lang>.srt` + `<stem>_dub_<lang>.json`) so a later
+# re-dub of the same video with a different voice can reuse the saved
+# translation instead of transcribing + translating from scratch. The SRT
+# is the human-readable / editable subtitle file; the JSON manifest is
+# what the app reuses (timings, original + translated text, gender,
+# source language, engine, voice). Loading never raises: a missing or
+# corrupt sidecar falls back to the full pipeline, never crashes a job.
+
+DUB_SIDECAR_SCHEMA_VERSION = 1
+
+
+def _norm_lang_code(code):
+    """Normalize a language code for comparison ('zh-CN' == 'zh')."""
+    return (code or "").strip().lower().replace("_", "-").split("-")[0]
+
+
+def format_srt_timestamp(sec):
+    """SRT timestamp `HH:MM:SS,mmm` (same math as the burn-in writer)."""
+    sec = max(0.0, float(sec))
+    return (f"{int(sec // 3600):02d}:{int((sec % 3600) // 60):02d}:"
+            f"{int(sec % 60):02d},{min(999, int(round((sec - int(sec)) * 1000))):03d}")
+
+
+def _seg_srt_span(s):
+    """(start, end) used for captions: the dubbed voice timeline when the
+    mix already placed the cue, else the original segment span."""
+    st = float(s.get("dub_start", s.get("start", 0.0)))
+    en = float(s.get("dub_end", s.get("end", 0.0)))
+    st = max(0.0, st)
+    en = max(st, en)
+    return st, en
+
+
+def build_dub_srt_text(segs):
+    """Standard SRT text for the dubbed dialogue. One entry per segment
+    that has translated text, numbered from 1. Only `trans_text` is used
+    — a segment without a translation is skipped, never subtitled in
+    the source language. Shared by the burn-in captions and the saved
+    sidecar so both always agree (byte-identical to the old burn-in
+    writer: each entry ends with a blank line)."""
+    lines = []
+    idx = 0
+    for s in segs or []:
+        txt = (s.get("trans_text") or "").strip()
+        if not txt:
+            continue
+        idx += 1
+        st, en = _seg_srt_span(s)
+        lines.append(
+            f"{idx}\n{format_srt_timestamp(st)} --> {format_srt_timestamp(en)}\n{txt}\n"
+        )
+    return "".join(line + "\n" for line in lines)
+
+
+_SRT_TS_RE = re.compile(r"(\d+):(\d+):(\d+)[,.](\d+)")
+
+
+def _parse_srt_timestamp(tok):
+    m = _SRT_TS_RE.match((tok or "").strip())
+    if not m:
+        return None
+    h, mi, s, ms = (int(x) for x in m.groups())
+    return h * 3600 + mi * 60 + s + ms / 1000.0
+
+
+def parse_srt_text(text):
+    """Parse SRT text into segments [{start, end, text, trans_text}].
+    Tolerates CRLF, a missing index line, missing trailing blank line,
+    and multi-line cue text (kept joined with newlines). The SRT carries
+    the translated (target-language) text, so both ``text`` and
+    ``trans_text`` are set to it — the dub mix synthesizes ``text``."""
+    if not text:
+        return []
+    norm = (text or "").replace("\r\n", "\n").replace("\r", "\n")
+    segs = []
+    for block in norm.split("\n\n"):
+        if not block.strip():
+            continue
+        lines = block.split("\n")
+        ts_idx = None
+        for i, ln in enumerate(lines):
+            if "-->" in ln:
+                ts_idx = i
+                break
+        if ts_idx is None:
+            continue
+        parts = lines[ts_idx].split("-->")
+        st = _parse_srt_timestamp(parts[0])
+        en = _parse_srt_timestamp(parts[1]) if len(parts) > 1 else None
+        if st is None or en is None or en <= st:
+            continue
+        txt = "\n".join(lines[ts_idx + 1:]).strip()
+        if not txt:
+            continue
+        segs.append({"start": st, "end": en, "text": txt, "trans_text": txt,
+                     "orig_text": "", "gender": None})
+    return segs
+
+
+def dub_sidecar_paths(out_path):
+    """(srt_path, json_path) next to a dubbed video: same stem, .srt/.json."""
+    base, _ext = os.path.splitext(out_path)
+    return base + ".srt", base + ".json"
+
+
+def _manifest_segment(s):
+    """One manifest segment. `text` is the ORIGINAL source dialogue (the
+    script snapshots it into `orig_text` before translating); `trans_text`
+    is the dubbed language. `dub_start`/`dub_end` record where the voice
+    actually landed in the last mix (reference only — a re-dub recomputes
+    them from `start`/`end`)."""
+    st = max(0.0, float(s.get("start", 0.0)))
+    en = max(st, float(s.get("end", st)))
+    seg = {
+        "start": round(st, 3),
+        "end": round(en, 3),
+        "text": (s.get("orig_text") or "").strip(),
+        "trans_text": (s.get("trans_text") or s.get("text") or "").strip(),
+        "gender": (s.get("gender") or "auto"),
+    }
+    if s.get("word_start") is not None:
+        try:
+            seg["word_start"] = round(float(s["word_start"]), 3)
+        except (TypeError, ValueError):
+            pass
+    if s.get("dub_start") is not None:
+        seg["dub_start"] = round(float(s["dub_start"]), 3)
+    if s.get("dub_end") is not None:
+        seg["dub_end"] = round(float(s["dub_end"]), 3)
+    if s.get("dub_trimmed"):
+        seg["dub_trimmed"] = True
+    if s.get("dub_dropped"):
+        seg["dub_dropped"] = True
+    return seg
+
+
+def save_dub_sidecars(out_path, segs, meta):
+    """Save the SRT + JSON manifest next to a finished dubbed video.
+    Returns (srt_path, json_path). Raises on I/O or JSON errors — the
+    caller logs a warning and never fails the dub job over a sidecar."""
+    from datetime import datetime, timezone
+
+    srt_path, json_path = dub_sidecar_paths(out_path)
+    kept = [s for s in (segs or [])
+            if (s.get("trans_text") or "").strip()]
+    if not kept:
+        raise ValueError("no translated segments to save as sidecars")
+    meta = meta or {}
+    with open(srt_path, "w", encoding="utf-8") as f:
+        f.write(build_dub_srt_text(kept))
+    manifest = {
+        "schema_version": DUB_SIDECAR_SCHEMA_VERSION,
+        "app": "Pizza Converter",
+        "app_version": meta.get("app_version") or "",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "source_video": meta.get("source_video") or "",
+        "source_lang": meta.get("source_lang") or "",
+        "target_lang": meta.get("target_lang") or "",
+        "translation_engine": meta.get("translation_engine") or "",
+        "dub_voice": meta.get("dub_voice") or "",
+        "segments": [_manifest_segment(s) for s in kept],
+    }
+    with open(json_path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=2)
+    return srt_path, json_path
+
+
+def _normalize_manifest_segments(raw_segs):
+    """Validate + normalize manifest segments into dub-ready dicts
+    (`text` = the translated text, which is what the mixer synthesizes).
+    Returns None when the list is unusable."""
+    out = []
+    for raw in raw_segs or []:
+        if not isinstance(raw, dict):
+            return None
+        try:
+            st = float(raw.get("start"))
+            en = float(raw.get("end"))
+        except (TypeError, ValueError):
+            return None
+        tr = (raw.get("trans_text") or raw.get("text") or "").strip()
+        if not tr or en <= st:
+            return None
+        seg = {
+            "start": st,
+            "end": en,
+            "text": tr,
+            "trans_text": tr,
+            "orig_text": (raw.get("text") or "").strip(),
+            "gender": (raw.get("gender") or "auto"),
+        }
+        if raw.get("word_start") is not None:
+            try:
+                seg["word_start"] = float(raw["word_start"])
+            except (TypeError, ValueError):
+                pass
+        out.append(seg)
+    return out or None
+
+
+def load_dub_sidecar(out_path, target_lang):
+    """Load a saved dub translation for `out_path` so a re-dub can skip
+    STT + translation and only re-synthesize the voice.
+
+    Tries the JSON manifest first, then the SRT alone (SRT segments carry
+    no original text / gender / source language). Returns a dict with
+    `source` ("json" or "srt"), `segments` and the manifest metadata, or
+    None when nothing usable exists. Never raises — a corrupt sidecar
+    falls back to translating from scratch, never crashes the job.
+    """
+    try:
+        srt_path, json_path = dub_sidecar_paths(out_path)
+        if os.path.isfile(json_path):
+            try:
+                with open(json_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if isinstance(data, dict):
+                    ver = data.get("schema_version")
+                    if ver is not None and int(ver) > DUB_SIDECAR_SCHEMA_VERSION:
+                        sys.stderr.write(
+                            "[WARN] Dub sidecar schema_version "
+                            f"{ver} is newer than supported "
+                            f"{DUB_SIDECAR_SCHEMA_VERSION}; ignoring manifest.\n"
+                        )
+                    else:
+                        want = _norm_lang_code(target_lang)
+                        got = _norm_lang_code(data.get("target_lang"))
+                        if got and want and got != want:
+                            # The manifest says this translation is for a
+                            # different target language — and the SRT next
+                            # to it is the same translation, so it must
+                            # NOT be reused either. Translate from scratch.
+                            sys.stderr.write(
+                                "[WARN] Dub sidecar target language mismatch "
+                                f"({data.get('target_lang')} != {target_lang}); "
+                                "ignoring manifest and SRT.\n"
+                            )
+                            return None
+                        else:
+                            segs = _normalize_manifest_segments(data.get("segments"))
+                            if segs:
+                                return {
+                                    "source": "json",
+                                    "segments": segs,
+                                    "source_lang": (data.get("source_lang") or ""),
+                                    "target_lang": (data.get("target_lang") or target_lang),
+                                    "translation_engine": (data.get("translation_engine") or ""),
+                                    "dub_voice": (data.get("dub_voice") or ""),
+                                    "created_at": (data.get("created_at") or ""),
+                                    "json_path": json_path,
+                                    "srt_path": srt_path,
+                                }
+                            sys.stderr.write(
+                                "[WARN] Dub sidecar manifest has no usable "
+                                "segments; ignoring.\n"
+                            )
+            except Exception as e:
+                sys.stderr.write(
+                    f"[WARN] Dub sidecar manifest unreadable ({e}); trying SRT.\n"
+                )
+        if os.path.isfile(srt_path):
+            try:
+                with open(srt_path, "r", encoding="utf-8") as f:
+                    parsed = parse_srt_text(f.read())
+                if parsed:
+                    segs = []
+                    for p in parsed:
+                        segs.append({
+                            "start": p["start"],
+                            "end": p["end"],
+                            "text": p["trans_text"],
+                            "trans_text": p["trans_text"],
+                            "orig_text": "",
+                            "gender": "auto",
+                        })
+                    return {
+                        "source": "srt",
+                        "segments": segs,
+                        "source_lang": "",
+                        "target_lang": target_lang,
+                        "translation_engine": "",
+                        "dub_voice": "",
+                        "created_at": "",
+                        "json_path": json_path,
+                        "srt_path": srt_path,
+                    }
+            except Exception as e:
+                sys.stderr.write(
+                    f"[WARN] Dub sidecar SRT unreadable ({e}); "
+                    "translating from scratch.\n"
+                )
+    except Exception as e:
+        sys.stderr.write(
+            f"[WARN] Dub sidecar lookup failed ({e}); translating from scratch.\n"
+        )
+    return None
+
+
 def _trim_pcm_to_seconds(pcm, seconds, sr):
     """Trim PCM to `seconds` with a 40ms fade-out so a cut cue never clicks."""
     n = int(max(0.0, float(seconds)) * sr)

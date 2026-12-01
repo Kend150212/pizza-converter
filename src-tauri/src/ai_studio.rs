@@ -2342,6 +2342,101 @@ pub fn resolve_voice_alias_or_clone(app: &tauri::AppHandle, raw: &str) -> String
 
 /// AI Video Dubbing with Context/Kinship Role Awareness, Acoustic Pitch (F0) Male/Female Speaker Detection,
 /// and 100+ Language Neural TTS Synthesis + Audio Ducking.
+/// Language code for a `dub_*` target (01/12/2026: shared by the dub
+/// task and the sidecar check so both resolve the same output file).
+fn dub_lang_code<'a>(base_dub: &'a str, cfg: &'a crate::config::AppConfig) -> &'a str {
+    match base_dub {
+        "dub_vi" => "vi",
+        "dub_en" => "en",
+        "dub_zh" => "zh-CN",
+        "dub_ja" => "ja",
+        "dub_ko" => "ko",
+        "dub_es" => "es",
+        "dub_fr" => "fr",
+        "dub_de" => "de",
+        "dub_custom" => cfg.ai_custom_lang_code.as_str(),
+        _ => "vi",
+    }
+}
+
+/// Check whether a previous dub of `input` already saved SRT/JSON
+/// sidecars for the target language (01/12/2026, Ken order). The UI
+/// asks the user whether to reuse the saved translation (only the
+/// voice is re-synthesized) or translate from scratch.
+#[tauri::command]
+pub fn check_dub_sidecar_cmd(
+    app: tauri::AppHandle,
+    input: String,
+    target: String,
+) -> Result<serde_json::Value, String> {
+    let input_path = std::path::Path::new(&input);
+    let cfg = crate::config::load(&app);
+    let base_dub = target.split(':').next().unwrap_or(target.as_str());
+    let lang_code = dub_lang_code(base_dub, &cfg);
+    let stem = input_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("video");
+    let fake_in = input_path.with_file_name(format!("{stem}_dub_{lang_code}.mp4"));
+    let out_path = crate::config::resolve_output(&app, &fake_in, "mp4");
+    let srt_path = out_path.with_extension("srt");
+    let json_path = out_path.with_extension("json");
+    if let Ok(text) = std::fs::read_to_string(&json_path) {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+            let segs = v
+                .get("segments")
+                .and_then(|s| s.as_array())
+                .map(|a| a.len())
+                .unwrap_or(0);
+            if segs > 0 {
+                return Ok(serde_json::json!({
+                    "exists": true,
+                    "kind": "json",
+                    "srt_path": srt_path.to_string_lossy(),
+                    "json_path": json_path.to_string_lossy(),
+                    "segments": segs,
+                    "source_lang": v.get("source_lang").and_then(|x| x.as_str()).unwrap_or(""),
+                    "target_lang": v.get("target_lang").and_then(|x| x.as_str()).unwrap_or(lang_code),
+                    "translation_engine": v.get("translation_engine").and_then(|x| x.as_str()).unwrap_or(""),
+                    "dub_voice": v.get("dub_voice").and_then(|x| x.as_str()).unwrap_or(""),
+                    "created_at": v.get("created_at").and_then(|x| x.as_str()).unwrap_or(""),
+                }));
+            }
+        }
+    }
+    if srt_path.exists() {
+        if let Ok(text) = std::fs::read_to_string(&srt_path) {
+            let count = text.matches("-->").count();
+            if count > 0 {
+                return Ok(serde_json::json!({
+                    "exists": true,
+                    "kind": "srt",
+                    "srt_path": srt_path.to_string_lossy(),
+                    "json_path": json_path.to_string_lossy(),
+                    "segments": count,
+                    "source_lang": "",
+                    "target_lang": lang_code,
+                    "translation_engine": "",
+                    "dub_voice": "",
+                    "created_at": "",
+                }));
+            }
+        }
+    }
+    Ok(serde_json::json!({
+        "exists": false,
+        "kind": "none",
+        "srt_path": srt_path.to_string_lossy(),
+        "json_path": json_path.to_string_lossy(),
+        "segments": 0,
+        "source_lang": "",
+        "target_lang": lang_code,
+        "translation_engine": "",
+        "dub_voice": "",
+        "created_at": "",
+    }))
+}
+
 pub fn run_ai_dubbing_task(
     app: &tauri::AppHandle,
     input: &Path,
@@ -2364,9 +2459,13 @@ pub fn run_ai_dubbing_task(
         "default", "beasty", "popline", "deep_diver", "one_punch", "glow", "roleplay", "none",
     ];
 
+    let mut reuse_translation = false;
     for &part in parts.iter().skip(1) {
         if STYLE_KEYS.contains(&part) {
             style_override = Some(part);
+        } else if part == "reuse" {
+            // 01/12/2026: re-dub with a saved translation (SRT + JSON sidecars).
+            reuse_translation = true;
         } else if !part.is_empty() {
             voice_parts.push(part);
         }
@@ -2377,18 +2476,7 @@ pub fn run_ai_dubbing_task(
         Some(voice_parts.join(":"))
     };
 
-    let lang_code = match base_dub {
-        "dub_vi" => "vi",
-        "dub_en" => "en",
-        "dub_zh" => "zh-CN",
-        "dub_ja" => "ja",
-        "dub_ko" => "ko",
-        "dub_es" => "es",
-        "dub_fr" => "fr",
-        "dub_de" => "de",
-        "dub_custom" => cfg.ai_custom_lang_code.as_str(),
-        _ => "vi",
-    };
+    let lang_code = dub_lang_code(base_dub, &cfg);
 
     let (burn_s, chosen_cap_style): (&str, &str) = match style_override {
         Some("none") => ("0", "default"),
@@ -2412,6 +2500,10 @@ cloud_ai_bridge.configure_utf8_stdio()
 cloud_ai_bridge.install_pyav19_compat_shim()
 AI_CFG = cloud_ai_bridge.read_stdin_payload()
 CLOUD_ONLY_DUBBING = bool(AI_CFG.get("cloud_only_dubbing"))  # 29/11/2026: Cloud-Only Dubbing toggle
+
+# 01/12/2026: which translation engine the dub actually used — recorded
+# in the saved JSON manifest so a re-dub knows what it is reusing.
+TRANSLATION_ENGINE_USED = {"engine": None}
 
 try:
     import cv2
@@ -2437,6 +2529,8 @@ dub_cap_style = sys.argv[10] if len(sys.argv) > 10 else "default"
 cap_size = sys.argv[11] if len(sys.argv) > 11 else "medium"
 cap_pos = sys.argv[12] if len(sys.argv) > 12 else "bottom"
 cap_emoji = (sys.argv[13] == "1") if len(sys.argv) > 13 else True
+reuse_translation = (sys.argv[14] == "1") if len(sys.argv) > 14 else False
+app_version = sys.argv[15] if len(sys.argv) > 15 else "1.0.8"
 
 if eleven_key and eleven_key.strip():
     if not AI_CFG.get("elevenlabs_key"):
@@ -2767,6 +2861,7 @@ def translate_batch_offline(texts, tl, source_lang=None):
         if vinai_out and len(vinai_out) == len(texts):
             bad = tts_provider.find_garbage_translation_indices(texts, vinai_out, tl)
             if not bad:
+                TRANSLATION_ENGINE_USED["engine"] = "vinai"
                 return vinai_out
             sys.stderr.write(
                 f"[WARN] VinAI garbage translation in {len(bad)} of {len(texts)} "
@@ -2777,7 +2872,9 @@ def translate_batch_offline(texts, tl, source_lang=None):
             for j, i in enumerate(bad):
                 if j < len(google_out):
                     out[i] = google_out[j]
+            TRANSLATION_ENGINE_USED["engine"] = "vinai+google"
             return out
+    TRANSLATION_ENGINE_USED["engine"] = "google"
     return translate_batch_google(texts, tl)
 
 def has_speakable_text(txt):
@@ -2873,6 +2970,29 @@ def check_dub_sync_qc(model, mixed_wav, segs, audio_dur, ffmpeg_bin):
         sys.stderr.write(f"[DUB_QC] skipped: {e}\n")
         return {"status": "SKIP", "reason": str(e)}
 
+def load_whisper_model():
+    """Load the Whisper model for this tier (GPU when available, else CPU).
+
+    01/12/2026: factored out of the main flow so a re-dub that reuses a
+    saved translation can still load the model later, just for the
+    post-dub QC gate (the transcription step itself is skipped)."""
+    from faster_whisper import WhisperModel
+    hf_cache = os.path.expanduser("~/.cache/huggingface/hub")
+    has_medium = os.path.isdir(os.path.join(hf_cache, "models--Systran--faster-whisper-medium"))
+    has_base = os.path.isdir(os.path.join(hf_cache, "models--Systran--faster-whisper-base"))
+    model_name = "medium" if (tier == "ultra" and has_medium) else ("base" if has_base else ("medium" if has_medium else "base"))
+    model = None
+    try:
+        import ctranslate2
+        if ctranslate2.get_cuda_device_count() > 0:
+            model = WhisperModel(model_name, device="cuda", compute_type="int8_float16")
+    except Exception:
+        model = None
+    if model is None:
+        model = WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=SAFE_CPU, num_workers=max(1, min(3, SAFE_CPU // 4)))
+    return model
+
+
 tmp_dir = tempfile.mkdtemp(prefix="pizza_dub_")
 try:
     emit_prog(6, "Extracting 16kHz audio stream...")
@@ -2894,111 +3014,136 @@ try:
     if len(samples) < int(sr * 0.25):
         raise RuntimeError("Input video audio stream is empty or too short to dub.")
 
-    emit_prog(12, "Loading Whisper AI (GPU/CUDA + 75% CPU Budget)...")
-    from faster_whisper import WhisperModel
-    hf_cache = os.path.expanduser("~/.cache/huggingface/hub")
-    has_medium = os.path.isdir(os.path.join(hf_cache, "models--Systran--faster-whisper-medium"))
-    has_base = os.path.isdir(os.path.join(hf_cache, "models--Systran--faster-whisper-base"))
-    model_name = "medium" if (tier == "ultra" and has_medium) else ("base" if has_base else ("medium" if has_medium else "base"))
+    # 01/12/2026 (Ken order): reusing a saved translation skips STT +
+    # translation entirely — only the voice is re-synthesized.
+    reuse_data = None
+    used_cloud = False
+    detected_lang = None
     model = None
-    try:
-        import ctranslate2
-        if ctranslate2.get_cuda_device_count() > 0:
-            model = WhisperModel(model_name, device="cuda", compute_type="int8_float16")
-    except Exception:
-        model = None
-    if model is None:
-        model = WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=SAFE_CPU, num_workers=max(1, min(3, SAFE_CPU // 4)))
-    segs_gen, _info = model.transcribe(
-        tmp_wav, language=None, beam_size=2, word_timestamps=True,
-        vad_filter=True,
-        vad_parameters=dict(min_silence_duration_ms=250, speech_pad_ms=80),
-        condition_on_previous_text=False, no_speech_threshold=0.6,
-    )
-    segs = []
-    last_p = -1
-    for s in segs_gen:
-        if getattr(s, "no_speech_prob", 0.0) > 0.85:
-            continue
-        cur_p = 14 + int(min(1.0, float(s.end) / audio_dur) * 20)
-        if cur_p >= last_p + 2:
-            last_p = cur_p
-            emit_prog(cur_p, f"Transcribing speech ({int(s.end)}s / {int(audio_dur)}s)...")
-        txt = (s.text or "").strip()
-        if not has_speakable_text(txt):
-            continue
-        words_list = list(getattr(s, "words", None) or [])
-        seg_start = float(words_list[0].start) if words_list else float(s.start)
-        seg_end = float(words_list[-1].end) if words_list else float(s.end)
-        seg_start = max(0.0, max(float(s.start), seg_start))
-        seg_end = max(seg_start + 0.12, seg_end)
-        det_gender, f0_hz, f0_valid = detect_segment_gender(samples, sr, seg_start, seg_end)
-        segs.append({
-            "start": seg_start,
-            "end": seg_end,
-            "text": txt,
-            "gender": det_gender,
-            "f0": f0_hz,
-            "f0_valid": f0_valid,
-            # 01/12/2026: keep the word timestamps — the silence-split and
-            # the word-anchored onset both need them.
-            "words": [{"word": w.word, "start": float(w.start), "end": float(w.end)} for w in words_list],
-            "word_start": float(words_list[0].start) if words_list else None,
-            "has_word_ts": bool(words_list),
-        })
-
-    if not segs:
-        raise RuntimeError("No spoken dialogue detected in video to dub.")
-
-    # Whisper's detected source language drives translation routing
-    # (01/12/2026): VinAI en2vi must only ever see English source.
-    detected_lang = getattr(_info, "language", None) or None
-    if detected_lang:
-        sys.stderr.write(f"[INFO] Dubbing: Whisper detected source language: {detected_lang}\n")
-
-    # Lock consistent speaker gender & speaker labels across the video
-    unify_speaker_genders(segs, dub_voice)
-    # 01/12/2026: split Whisper segments at long inter-word silences and cap
-    # one cue at ~8s BEFORE merging — on long multi-speaker film audio
-    # Whisper+VAD merges several turns into one 18-20s segment and the dub
-    # then speaks one long block across the silences (EP1 opening).
-    n_before_split = len(segs)
-    segs = tts_provider.split_long_dub_segments(segs)
-    if len(segs) != n_before_split:
-        sys.stderr.write(f"[INFO] Dubbing: silence-split {n_before_split} -> {len(segs)} segments\n")
-    segs = merge_short_dub_segments(segs)
-
-    emit_prog(35, f"Translating {len(segs)} dialogue segments -> {lang_code.upper()}...")
-    cloud_segs, used_cloud = cloud_ai_bridge.translate_timed_segments_cloud(
-        segs,
-        lang_code,
-        mode="dubbing",
-        ai_cfg=AI_CFG,
-        context_hint=os.path.basename(in_path),
-        style_hint=dub_context,
-        progress_cb=lambda frac, msg: emit_prog(35 + int(min(1.0, max(0.0, frac)) * 7), msg),
-    )
-    if used_cloud and cloud_segs and len(cloud_segs) == len(segs):
-        segs = cloud_segs
-        for s in segs:
-            s["trans_text"] = (s.get("text") or "").strip()
-    elif CLOUD_ONLY_DUBBING:
-        if not cloud_ai_bridge.is_cloud_ai_usable(AI_CFG):
-            raise RuntimeError("Cloud-only dubbing is ON but no cloud LLM key is configured. Add a key in Settings > Cloud AI, or turn off Cloud-Only Dubbing.")
-        raise RuntimeError("Cloud-only dubbing is ON and cloud translation failed. No local translation was used; the job stopped. Check your cloud provider / network and retry, or turn off Cloud-Only Dubbing.")
+    if reuse_translation:
+        reuse_data = tts_provider.load_dub_sidecar(out_path, lang_code)
+        if reuse_data is not None:
+            sys.stderr.write(
+                "[INFO] Dubbing: reusing saved translation "
+                f"({len(reuse_data['segments'])} segments, "
+                f"{reuse_data.get('source_lang') or '?'} -> "
+                f"{reuse_data.get('target_lang')}, source={reuse_data.get('source')})\n"
+            )
+            emit_prog(30, f"Reusing saved translation ({len(reuse_data['segments'])} segments)...")
+        else:
+            sys.stderr.write(
+                "[WARN] Dubbing: reuse requested but no usable sidecar "
+                "found; translating from scratch.\n"
+            )
+    if reuse_data is not None:
+        segs = reuse_data["segments"]
+        detected_lang = reuse_data.get("source_lang") or None
+        # Keep the original translation engine in the new sidecar —
+        # the re-dub did not translate anything itself.
+        TRANSLATION_ENGINE_USED["engine"] = reuse_data.get("translation_engine") or None
     else:
-        role_mode = analyze_kinship_context(segs, dub_context)
-        trans_list = translate_batch_offline([s["text"] for s in segs], lang_code, source_lang=detected_lang)
-        for idx_s, (s, tr) in enumerate(zip(segs, trans_list)):
-            if lang_code.lower().startswith("vi"):
-                local_parts = [s["text"]]
-                if idx_s > 0 and (s["start"] - segs[idx_s - 1]["end"]) <= 6.0:
-                    local_parts.append(segs[idx_s - 1]["text"])
-                if idx_s + 1 < len(segs) and (segs[idx_s + 1]["start"] - s["end"]) <= 6.0:
-                    local_parts.append(segs[idx_s + 1]["text"])
-                tr = adapt_vietnamese_kinship_offline(tr, s["gender"], role_mode, " ".join(local_parts))
-            s["text"] = tr
-            s["trans_text"] = tr
+        emit_prog(12, "Loading Whisper AI (GPU/CUDA + 75% CPU Budget)...")
+        model = load_whisper_model()
+        segs_gen, _info = model.transcribe(
+            tmp_wav, language=None, beam_size=2, word_timestamps=True,
+            vad_filter=True,
+            vad_parameters=dict(min_silence_duration_ms=250, speech_pad_ms=80),
+            condition_on_previous_text=False, no_speech_threshold=0.6,
+        )
+        segs = []
+        last_p = -1
+        for s in segs_gen:
+            if getattr(s, "no_speech_prob", 0.0) > 0.85:
+                continue
+            cur_p = 14 + int(min(1.0, float(s.end) / audio_dur) * 20)
+            if cur_p >= last_p + 2:
+                last_p = cur_p
+                emit_prog(cur_p, f"Transcribing speech ({int(s.end)}s / {int(audio_dur)}s)...")
+            txt = (s.text or "").strip()
+            if not has_speakable_text(txt):
+                continue
+            words_list = list(getattr(s, "words", None) or [])
+            seg_start = float(words_list[0].start) if words_list else float(s.start)
+            seg_end = float(words_list[-1].end) if words_list else float(s.end)
+            seg_start = max(0.0, max(float(s.start), seg_start))
+            seg_end = max(seg_start + 0.12, seg_end)
+            det_gender, f0_hz, f0_valid = detect_segment_gender(samples, sr, seg_start, seg_end)
+            segs.append({
+                "start": seg_start,
+                "end": seg_end,
+                "text": txt,
+                "gender": det_gender,
+                "f0": f0_hz,
+                "f0_valid": f0_valid,
+                # 01/12/2026: keep the word timestamps — the silence-split and
+                # the word-anchored onset both need them.
+                "words": [{"word": w.word, "start": float(w.start), "end": float(w.end)} for w in words_list],
+                "word_start": float(words_list[0].start) if words_list else None,
+                "has_word_ts": bool(words_list),
+            })
+
+        if not segs:
+            raise RuntimeError("No spoken dialogue detected in video to dub.")
+
+        # Whisper's detected source language drives translation routing
+        # (01/12/2026): VinAI en2vi must only ever see English source.
+        detected_lang = getattr(_info, "language", None) or None
+        if detected_lang:
+            sys.stderr.write(f"[INFO] Dubbing: Whisper detected source language: {detected_lang}\n")
+
+        # Lock consistent speaker gender & speaker labels across the video
+        unify_speaker_genders(segs, dub_voice)
+        # 01/12/2026: split Whisper segments at long inter-word silences and cap
+        # one cue at ~8s BEFORE merging — on long multi-speaker film audio
+        # Whisper+VAD merges several turns into one 18-20s segment and the dub
+        # then speaks one long block across the silences (EP1 opening).
+        n_before_split = len(segs)
+        segs = tts_provider.split_long_dub_segments(segs)
+        if len(segs) != n_before_split:
+            sys.stderr.write(f"[INFO] Dubbing: silence-split {n_before_split} -> {len(segs)} segments\n")
+        segs = merge_short_dub_segments(segs)
+
+        # Snapshot the original dialogue before translation overwrites it —
+        # the saved manifest keeps both the source and the translated text.
+        for s in segs:
+            s["orig_text"] = s["text"]
+        emit_prog(35, f"Translating {len(segs)} dialogue segments -> {lang_code.upper()}...")
+        # Keep the pre-translation text: the cloud bridge may return fresh
+        # dicts without orig_text — the manifest still needs the original.
+        cloud_orig_texts = [s.get("orig_text") or s.get("text") or "" for s in segs]
+        cloud_segs, used_cloud = cloud_ai_bridge.translate_timed_segments_cloud(
+            segs,
+            lang_code,
+            mode="dubbing",
+            ai_cfg=AI_CFG,
+            context_hint=os.path.basename(in_path),
+            style_hint=dub_context,
+            progress_cb=lambda frac, msg: emit_prog(35 + int(min(1.0, max(0.0, frac)) * 7), msg),
+        )
+        if used_cloud and cloud_segs and len(cloud_segs) == len(segs):
+            segs = cloud_segs
+            TRANSLATION_ENGINE_USED["engine"] = "cloud"
+            for _ns, _ot in zip(segs, cloud_orig_texts):
+                _ns.setdefault("orig_text", _ot)
+            for s in segs:
+                s["trans_text"] = (s.get("text") or "").strip()
+        elif CLOUD_ONLY_DUBBING:
+            if not cloud_ai_bridge.is_cloud_ai_usable(AI_CFG):
+                raise RuntimeError("Cloud-only dubbing is ON but no cloud LLM key is configured. Add a key in Settings > Cloud AI, or turn off Cloud-Only Dubbing.")
+            raise RuntimeError("Cloud-only dubbing is ON and cloud translation failed. No local translation was used; the job stopped. Check your cloud provider / network and retry, or turn off Cloud-Only Dubbing.")
+        else:
+            role_mode = analyze_kinship_context(segs, dub_context)
+            trans_list = translate_batch_offline([s["text"] for s in segs], lang_code, source_lang=detected_lang)
+            for idx_s, (s, tr) in enumerate(zip(segs, trans_list)):
+                if lang_code.lower().startswith("vi"):
+                    local_parts = [s["text"]]
+                    if idx_s > 0 and (s["start"] - segs[idx_s - 1]["end"]) <= 6.0:
+                        local_parts.append(segs[idx_s - 1]["text"])
+                    if idx_s + 1 < len(segs) and (segs[idx_s + 1]["start"] - s["end"]) <= 6.0:
+                        local_parts.append(segs[idx_s + 1]["text"])
+                    tr = adapt_vietnamese_kinship_offline(tr, s["gender"], role_mode, " ".join(local_parts))
+                s["text"] = tr
+                s["trans_text"] = tr
 
     # Multi-engine 48kHz neural synthesis + stereo accompaniment separation + elastic rubberband alignment + EBU R128 mastering
     mixed_wav = os.path.join(tmp_dir, "dub_mixed_48k.wav")
@@ -3021,6 +3166,11 @@ try:
 
     # 01/12/2026 post-dub QC gate (Ken order): sample-check the finished mix
     # and warn when the dub is off — never fail the job on a QC error.
+    # Reused translations never loaded Whisper for transcription — load it
+    # now so the post-dub QC gate can still sample-check the finished mix.
+    if model is None:
+        emit_prog(91, "Loading Whisper AI for the post-dub sync check...")
+        model = load_whisper_model()
     check_dub_sync_qc(model, mixed_wav, segs, audio_dur, ffmpeg_bin)
 
     emit_prog(93, "Encoding final 48kHz stereo dubbed MP4 video...")
@@ -3140,15 +3290,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 af.write(ass_header + "\n".join(events) + "\n")
             vf_arg = "subtitles=dub_subs.ass"
         else:
+            # 01/12/2026: the burn-in SRT and the saved sidecar SRT share
+            # tts_provider.build_dub_srt_text so both always agree.
             srt_path = os.path.join(tmp_dir, "dub_subs.srt")
-            def fmt_srt(sec):
-                sec = max(0.0, float(sec))
-                return f"{int(sec//3600):02d}:{int((sec%3600)//60):02d}:{int(sec%60):02d},{min(999, int(round((sec-int(sec))*1000))):03d}"
             with open(srt_path, "w", encoding="utf-8") as sf:
-                for idx, s in enumerate(segs, start=1):
-                    s_st = s.get("dub_start", s["start"])
-                    s_en = s.get("dub_end", s["end"])
-                    sf.write(f"{idx}\n{fmt_srt(s_st)} --> {fmt_srt(s_en)}\n{s['trans_text']}\n\n")
+                sf.write(tts_provider.build_dub_srt_text(segs))
             vf_arg = "subtitles=dub_subs.srt:force_style='FontName=Segoe UI Semibold,FontSize=20,OutlineColour=&H40000000,BorderStyle=1,Outline=2'"
 
         tmp_out = os.path.join(tmp_dir, "dub_rendered.mp4")
@@ -3298,6 +3444,24 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             ff_err_state["msg"] = r_cp.stderr.strip()[-400:]
     if not os.path.isfile(out_path) or os.path.getsize(out_path) < 1024:
         raise RuntimeError(f"Failed to mux final dubbed video. {ff_err_state['msg']}".strip())
+    # 01/12/2026 (Ken order): save the SRT + JSON sidecars next to the
+    # dubbed video so a later re-dub with a different voice can reuse
+    # the translation. Saved whether or not captions were burned in —
+    # the sidecars are data, not a burn-in artifact. A sidecar failure
+    # never fails the job.
+    try:
+        sidecar_meta = {
+            "source_lang": detected_lang,
+            "target_lang": lang_code,
+            "translation_engine": TRANSLATION_ENGINE_USED.get("engine") or ("cloud" if used_cloud else "google"),
+            "dub_voice": dub_voice,
+            "source_video": os.path.basename(in_path),
+            "app_version": app_version,
+        }
+        sidecar_srt, sidecar_json = tts_provider.save_dub_sidecars(out_path, segs, sidecar_meta)
+        sys.stderr.write(f"[INFO] Dub sidecars saved: {sidecar_srt} | {sidecar_json}\n")
+    except Exception as _sc_e:
+        sys.stderr.write(f"[WARN] Could not save dub sidecars: {_sc_e}\n")
     emit_prog(99, "Finalizing dubbed video...")
 finally:
     shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -3319,6 +3483,7 @@ finally:
     }
     chosen_dub_voice = resolve_voice_alias_or_clone(app, &chosen_dub_voice);
 
+    let reuse_s: &str = if reuse_translation { "1" } else { "0" };
     run_python_streaming_with_ai(
         app,
         dub_target,
@@ -3339,6 +3504,8 @@ finally:
             &cfg.ai_cap_size,
             &cfg.ai_cap_pos,
             cap_emoji_s,
+            reuse_s,
+            env!("CARGO_PKG_VERSION"),
         ],
     )
     .map_err(|e| {

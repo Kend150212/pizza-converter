@@ -2763,6 +2763,22 @@ async function commit() {
       aiCfg.cap_style = capKey;
       invoke('set_ai_highlight_config', { capStyle: capKey }).catch(() => { });
     }
+    // 01/12/2026 (Ken order): if a previous dub saved SRT + JSON sidecars
+    // for this video + language, ask whether to reuse the saved translation
+    // (only the voice is re-synthesized) or translate from scratch.
+    if (targetId.startsWith('dub_') && selectedInputs.length > 0) {
+      try {
+        const sidecar = await invoke('check_dub_sidecar_cmd', { input: selectedInputs[0], target: targetId });
+        if (sidecar && sidecar.exists) {
+          const langLabel = (sidecar.target_lang || '').toUpperCase();
+          const when = sidecar.created_at ? ` (${sidecar.created_at.slice(0, 10)})` : '';
+          const reuse = confirm(
+            `A previous dub saved ${sidecar.segments} translated segments${when} (${sidecar.source === 'json' ? 'with full details' : 'subtitles only'}).\n\nReuse the saved ${langLabel} translation and only re-record the voice?\n\nOK = Reuse saved translation\nCancel = Translate from scratch`
+          );
+          if (reuse) targetId = `${targetId}:reuse`;
+        }
+      } catch (e) { /* no sidecar info: translate from scratch */ }
+    }
     await invoke('convert_any_cmd', { inputs: selectedInputs, target: targetId, quality: 90, password: password || null });
     try { smartTarget = await invoke('smart_pick', { input_ext: fileExt }); } catch (e) { }
   } catch (e) {

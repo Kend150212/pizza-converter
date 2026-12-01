@@ -33,6 +33,11 @@ from test_dubbing_iqiyi_fix import (
     TestSlotOverflowGuard, TestDubScriptWiring,
 )
 from test_iqiyi_downloader import TestIqiyiDownloader
+# 01/12/2026 — Dub SRT + JSON sidecars (Ken order: "Luu ca SRT + JSON").
+from test_dub_sidecar import (
+    TestBuildDubSrtText, TestParseSrtText, TestDubSidecarPaths,
+    TestSaveLoadRoundTrip, TestLoadFallbacks, TestDubSidecarWiring,
+)
 
 def run_suite(tiers=None, verbose=False, json_output=False):
     suite = unittest.TestSuite()
@@ -44,7 +49,9 @@ def run_suite(tiers=None, verbose=False, json_output=False):
                 TestRenderStudioDubbingMixSync, TestIqiyiDownloader,
                 TestTranslationRouting, TestGarbageTranslation,
                 TestSplitLongDubSegments, TestDetectDubOnset, TestFitTempoZhVi,
-                TestEvaluateDubSync, TestSlotOverflowGuard, TestDubScriptWiring):
+                TestEvaluateDubSync, TestSlotOverflowGuard, TestDubScriptWiring,
+                TestBuildDubSrtText, TestParseSrtText, TestDubSidecarPaths,
+                TestSaveLoadRoundTrip, TestLoadFallbacks, TestDubSidecarWiring):
         tier5_suite.addTests(loader.loadTestsFromTestCase(_tc))
 
     tier_map = {

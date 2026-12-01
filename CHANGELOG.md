@@ -2,6 +2,19 @@
 
 All notable changes to Pizza Converter. Format: date, what changed, why (short).
 
+## [1.0.8.4] - 2026-12-01
+
+### Added
+- Dub SRT + JSON sidecars (Ken order 01/12/2026 10:08 ET, "Luu ca SRT + JSON"): after every successful dub the app saves `<stem>_dub_<lang>.srt` + `<stem>_dub_<lang>.json` next to the dubbed video, whether or not "Burn Subtitles" is on. The SRT is the target-language subtitles from the final (split/merged) segments, written by the same builder as the burn-in captions so both always agree. The JSON manifest (`schema_version: 1`) holds everything a re-dub needs: source language (Whisper detect), target language, translation engine actually used, one segment per cue (start/end/onset, original + translated text, gender, fitted dub_start/dub_end, trim/drop flags), the TTS voice used, app version and job time. A sidecar failure is logged and never fails the job.
+- Reuse on re-dub: starting a dub for a video that already has sidecars for the target language asks "Reuse the saved translation (only the voice is re-synthesized)" vs "Translate from scratch" (new `check_dub_sidecar_cmd`, frontend `confirm()` before `convert_any_cmd`; the dub target gains a `:reuse` suffix). Reuse skips STT + translation entirely and only re-synthesizes the voice with the newly chosen voice, keeping the original timing (the existing time-fit/trim handles a different voice speed). SRT-only reuse works too (text + timings from the SRT, logged as source SRT). A corrupt/unreadable JSON falls back to the SRT, then to translating from scratch — never crashes the job. A manifest whose target language differs from the requested one is ignored entirely (its SRT is the same wrong-language translation).
+
+### Fixed
+- `build_dub_srt_text` no longer falls back to the untranslated source text for a segment without a translation (that would subtitle dubbed audio in the wrong language); such segments are skipped. SRT entries now end with a blank line, byte-identical to the old burn-in writer.
+- The cloud translation branch now preserves `orig_text` (the cloud bridge may return fresh dicts), so the saved manifest always records the original dialogue.
+
+### Tests
+- New `tests/test_dub_sidecar.py` (26 tests, Tier 5): SRT format + round-trip, JSON save/load round-trip, path naming, SRT-only reuse, corrupt-JSON fallback, future schema rejection, target-language mismatch, and wiring checks for the dub script / Rust command / frontend. Full suite: Python 179/179, Rust src-tauri 72/72.
+
 ## [1.0.8.3] - 2026-11-30
 
 ### Fixed
