@@ -2,6 +2,14 @@
 
 All notable changes to Pizza Converter. Format: date, what changed, why (short).
 
+## [1.0.8.5] - 2026-12-01
+
+### Fixed
+- Studio Voice on the dub voice wheel (Ken report 01/12/2026 10:08 ET - "khi chon voice studio pro ma ko duoc chon voice"): tapping "Studio Voice" never opened a voice list - by design it IS a choice (use the Voice Studio active voice), but its tooltip said "Select voice or cloned timbre for video dubbing", which promised a picker that does not exist. The slice now reads "Studio Voice · <active voice name>" (e.g. "Studio Voice · Andrew"), the Step 2/3 center header adds a "Studio Voice: <name>" line, and the tooltip now says it uses the Voice Studio active voice and where to change it (Settings -> Voice Studio). The name resolves from cfg.vs_active_voice via the shared Edge Neural catalog (voices_catalog.js, now also loaded in index.html) or the user's cloned voices; an empty/unset active voice shows "Auto", matching the backend fallback in ai_studio.rs.
+
+### Tests
+- New `tests/test_radial_studio_voice.py` (5 tests, Tier 5): the real shipped helpers are extracted from src/radial.js and executed under node with stubs (name resolution incl. Auto fallback, unknown-id passthrough, clone lookup, short-name stripping) + wiring checks (label/tooltip/header, catalog script order, all three get_config -> aiCfg mappings). Full suite: Python 184/184, Rust src-tauri 72/72.
+
 ## [1.0.8.4] - 2026-12-01
 
 ### Added

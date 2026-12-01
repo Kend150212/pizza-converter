@@ -38,6 +38,8 @@ from test_dub_sidecar import (
     TestBuildDubSrtText, TestParseSrtText, TestDubSidecarPaths,
     TestSaveLoadRoundTrip, TestLoadFallbacks, TestDubSidecarWiring,
 )
+# 01/12/2026 - Studio Voice tooltip + active voice name (Ken order).
+from test_radial_studio_voice import TestRadialStudioVoice
 
 def run_suite(tiers=None, verbose=False, json_output=False):
     suite = unittest.TestSuite()
@@ -51,7 +53,8 @@ def run_suite(tiers=None, verbose=False, json_output=False):
                 TestSplitLongDubSegments, TestDetectDubOnset, TestFitTempoZhVi,
                 TestEvaluateDubSync, TestSlotOverflowGuard, TestDubScriptWiring,
                 TestBuildDubSrtText, TestParseSrtText, TestDubSidecarPaths,
-                TestSaveLoadRoundTrip, TestLoadFallbacks, TestDubSidecarWiring):
+                TestSaveLoadRoundTrip, TestLoadFallbacks, TestDubSidecarWiring,
+                TestRadialStudioVoice):
         tier5_suite.addTests(loader.loadTestsFromTestCase(_tc))
 
     tier_map = {

@@ -261,7 +261,7 @@ let videoDurationDisplay = '';
 let aiCfg = {
   enabled: true, aspect: '9:16', captions: true, clean_fillers: true, subtitle_enabled: true, sub_bilingual: false,
   burn_captions_enabled: true, cap_style: 'beasty', cap_size: 'medium', cap_pos: 'bottom', cap_lang: 'orig', cap_emoji: true,
-  dubbing_enabled: true, dub_context: 'auto', dub_voice: 'auto', dub_burn_sub: true, custom_lang_code: 'de', custom_lang_name: 'German',
+  dubbing_enabled: true, dub_context: 'auto', dub_voice: 'auto', vs_active_voice: '', dub_burn_sub: true, custom_lang_code: 'de', custom_lang_name: 'German',
   audiogram_enabled: true, ag_template: 'daily_cafe', ag_aspect: '1:1', ag_captions: true,
   design_enabled: true, design_trigger_key: 'ctrl+shift+d', design_pos_mode: 'auto_center', design_shadow_mode: 'studio_3d', design_aspect_ratio: '1:1',
   bc_format: 'code128', bc_layout: 'with_photo', bc_brand_text: '', bc_price_text: '', bc_custom_code: '', bc_sheet_grid: '24', bc_show_brand: true, bc_show_price: true,
@@ -370,6 +370,23 @@ function setMask(el, paths) {
 }
 
 // ---- labels ----
+// 1.0.8.5 (01/12/2026): Studio Voice shows the Voice Studio active voice by name.
+// The active voice id comes from cfg.vs_active_voice (loaded in refreshContext);
+// the display name comes from the shared Edge Neural catalog (voices_catalog.js)
+// or from the user's cloned voices. An empty/unset active voice means Auto.
+function shortVoiceName(full) {
+  if (!full) return '';
+  const cut = String(full).split(' · ')[0];
+  return (cut || '').trim();
+}
+function activeVoiceDisplayName() {
+  const id = (aiCfg && aiCfg.vs_active_voice) || '';
+  if (!id || id === 'active' || id === 'vs_active') return 'Auto';
+  const cat = (typeof window !== 'undefined' && Array.isArray(window.GLOBAL_VOICE_CATALOG)) ? window.GLOBAL_VOICE_CATALOG : [];
+  const hit = cat.find(v => v.id === id) || (userClonedVoices || []).find(v => v.id === id);
+  if (!hit) return id;
+  return shortVoiceName(hit.name || '') || id;
+}
 function fmtName(fmt) {
   const id = fmt.id;
   if (id === 'removebg') return t('fmt_removebg');
@@ -432,7 +449,7 @@ function fmtName(fmt) {
   if (id === 'dub_style_glow') return 'Glow';
   if (id === 'dub_style_none') return 'No Subtitles';
   if (id === 'dub_vc_auto') return 'Auto (F0)';
-  if (id === 'dub_vc_active') return '⚡ Studio Voice';
+  if (id === 'dub_vc_active') return '⚡ Studio Voice · ' + activeVoiceDisplayName();
   if (id === 'dub_vc_male') return 'Male Voice';
   if (id === 'dub_vc_female') return 'Female Voice';
   if (id === 'dub_vc_andrew') return 'Andrew (US)';
@@ -983,6 +1000,9 @@ function showSizeTooltip(fmt, label) {
     const info = getReviewSlotInfo(fmt.id);
     tipDesc = `🎬 AI Review → ${info.lang_name} (${info.voice}) · Auto-narrated recap video + script`;
   }
+  if (!tipDesc && fmt.id === 'dub_vc_active') {
+    tipDesc = `🎙️ AI Dubbing Voice (Studio Voice) — Uses your Voice Studio active voice (${activeVoiceDisplayName()}). Change it in Settings → Voice Studio`;
+  }
   if (!tipDesc && fmt.id.startsWith('dub_vc_')) {
     tipDesc = `🎙️ AI Dubbing Voice (${label}) · Select voice or cloned timbre for video dubbing`;
   }
@@ -1430,6 +1450,7 @@ function renderAiRing2Center() {
       `<div class="ai-center-head"><span>🎙️ DUB VOICE → ${lgName}</span></div>` +
       `<div class="ai-pill-list">` +
       `<div style="font-size:10px;color:#94a3b8;padding:2px 6px;text-align:center;">Step 2/3: Pick Voice Timbre</div>` +
+      `<div style="font-size:10px;color:#f59e0b;padding:2px 6px;text-align:center;">Studio Voice: ${activeVoiceDisplayName()}</div>` +
       `</div>` +
       `</div>`;
     return;
@@ -2251,6 +2272,7 @@ async function refreshContext() {
       dubbing_enabled: cfg.ai_dubbing_enabled !== false,
       dub_context: cfg.ai_dub_context || 'auto',
       dub_voice: cfg.ai_dub_voice || 'auto',
+      vs_active_voice: cfg.vs_active_voice || '',
       dub_burn_sub: cfg.ai_dub_burn_sub !== false,
       dub_cap_style: cfg.ai_dub_cap_style || 'default',
       custom_lang_code: cfg.ai_custom_lang_code || 'de',
@@ -2877,6 +2899,7 @@ async function enterEditMode() {
       dubbing_enabled: cfg.ai_dubbing_enabled !== false,
       dub_context: cfg.ai_dub_context || 'auto',
       dub_voice: cfg.ai_dub_voice || 'auto',
+      vs_active_voice: cfg.vs_active_voice || '',
       dub_burn_sub: cfg.ai_dub_burn_sub !== false,
       dub_cap_style: cfg.ai_dub_cap_style || 'default',
       custom_lang_code: cfg.ai_custom_lang_code || 'de',
@@ -3025,6 +3048,7 @@ async function exitEditMode(save) {
       dubbing_enabled: cfg.ai_dubbing_enabled !== false,
       dub_context: cfg.ai_dub_context || 'auto',
       dub_voice: cfg.ai_dub_voice || 'auto',
+      vs_active_voice: cfg.vs_active_voice || '',
       dub_burn_sub: cfg.ai_dub_burn_sub !== false,
       dub_cap_style: cfg.ai_dub_cap_style || 'default',
       custom_lang_code: cfg.ai_custom_lang_code || 'de',
