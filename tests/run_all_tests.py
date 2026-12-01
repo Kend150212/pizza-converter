@@ -27,6 +27,11 @@ from test_tier4_scenarios import TestTier4Scenarios
 from test_cloud_only_dubbing import TestCloudOnlyDubbing
 # 30/11/2026 — Tier 5 grew: Cloud-Only Dubbing + Dubbing Sync Fix + iQIYI Downloader.
 from test_dubbing_sync import TestDetectOrigOnset, TestFitTempoForSlot, TestRenderStudioDubbingMixSync
+from test_dubbing_iqiyi_fix import (
+    TestTranslationRouting, TestGarbageTranslation, TestSplitLongDubSegments,
+    TestDetectDubOnset, TestFitTempoZhVi, TestEvaluateDubSync,
+    TestSlotOverflowGuard, TestDubScriptWiring,
+)
 from test_iqiyi_downloader import TestIqiyiDownloader
 
 def run_suite(tiers=None, verbose=False, json_output=False):
@@ -36,7 +41,10 @@ def run_suite(tiers=None, verbose=False, json_output=False):
     # Tier 5: feature-extension tests added after the 4-tier suite.
     tier5_suite = unittest.TestSuite()
     for _tc in (TestCloudOnlyDubbing, TestDetectOrigOnset, TestFitTempoForSlot,
-                TestRenderStudioDubbingMixSync, TestIqiyiDownloader):
+                TestRenderStudioDubbingMixSync, TestIqiyiDownloader,
+                TestTranslationRouting, TestGarbageTranslation,
+                TestSplitLongDubSegments, TestDetectDubOnset, TestFitTempoZhVi,
+                TestEvaluateDubSync, TestSlotOverflowGuard, TestDubScriptWiring):
         tier5_suite.addTests(loader.loadTestsFromTestCase(_tc))
 
     tier_map = {

@@ -1895,7 +1895,7 @@ def _detect_orig_onset_48k(mono: np.ndarray, start: float, end: float, sr: int =
     return start
 
 
-def _fit_tempo_for_slot(tts_dur: float, slot_dur: float, trailing_gap: float) -> Optional[float]:
+def _fit_tempo_for_slot(tts_dur: float, slot_dur: float, trailing_gap: float, max_tempo: Optional[float] = None) -> Optional[float]:
     """Two-way time-fit tempo for one cue. 30/11/2026 sync fix (Ken order).
 
     Old behaviour only ever sped cues up (and only when already late) — a TTS
@@ -1904,14 +1904,403 @@ def _fit_tempo_for_slot(tts_dur: float, slot_dur: float, trailing_gap: float) ->
     fill the slot (floor 0.85x so the voice never sounds drugged) and speed
     long cues up (caps 1.28x / 1.36x as before). Returns None when the cue is
     already within ~3% of the slot (no pointless re-encode).
+
+    01/12/2026 (Ken order): `max_tempo` raises the speed-up ceiling for
+    language pairs where the dubbed voice is normally much longer than the
+    original — Vietnamese dubbing Chinese dialogue (ZH_VI_MAX_TEMPO = 1.6x),
+    because one Han character usually becomes several Vietnamese syllables.
     """
     if tts_dur <= 0 or slot_dur <= 0:
         return None
     ratio = tts_dur / slot_dur
     if 0.97 <= ratio <= 1.03:
         return None
-    max_stretch = 1.36 if trailing_gap < 0.08 else 1.28
+    if max_tempo is not None:
+        max_stretch = float(max_tempo)
+    else:
+        max_stretch = 1.36 if trailing_gap < 0.08 else 1.28
     return min(max(ratio, 0.85), max_stretch)
+
+
+# ---------------------------------------------------------------------------
+# iQIYI dubbing fix (01/12/2026, Ken order "sua het ca 5 muc luon").
+# Root cause, proven by the 30/11/2026 investigation of the EP1 dub
+# (REPORT-iqiyi-dub-sync-2026-11-30.md): the 1.0.8.1 sync fix did NOT cover
+# this case because the fault was upstream of timing — the app translated
+# Chinese dialogue with VinAI en2vi (an ENGLISH->Vietnamese model), so the
+# Vietnamese voice read garbage ("ten khoi" in almost every line, "banh tau",
+# "pickup", a stray Han character) far longer than its slot; the overflow
+# then pushed every later cue late through the cursor. Mid/end of the film
+# was actually in sync (median lag ~0s, no cumulative drift).
+# ---------------------------------------------------------------------------
+
+# Vietnamese dubbing a Chinese original needs a higher speed-up ceiling:
+# one Han character usually becomes several Vietnamese syllables.
+ZH_VI_MAX_TEMPO = 1.6
+
+_CJK_RE = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U0002a6df]")
+
+
+def detect_source_script(texts) -> str:
+    """'cjk' if any text contains CJK characters, 'latin' if any Latin
+    letters, else 'unknown'. Used to route translation when Whisper did not
+    report a source language."""
+    has_cjk = False
+    has_latin = False
+    for t in texts or []:
+        if not t:
+            continue
+        if _CJK_RE.search(t):
+            has_cjk = True
+        if re.search(r"[A-Za-z]", t):
+            has_latin = True
+    if has_cjk:
+        return "cjk"
+    if has_latin:
+        return "latin"
+    return "unknown"
+
+
+def choose_translation_engine(source_lang, target_lang, texts=None) -> str:
+    """Pick the offline translation engine for one batch. Returns "vinai"
+    or "google".
+
+    VinAI en2vi is an ENGLISH->Vietnamese model: it must only ever see
+    English source. Anything else (Chinese/Japanese/Korean, or text whose
+    script is CJK) goes to Google Translate (sl=auto), which detects the
+    source language itself. When the source language is unknown we fall
+    back to the script heuristic so an English batch still gets the
+    offline model and a Chinese batch never does.
+    """
+    tl = (target_lang or "").lower()
+    if not tl.startswith("vi"):
+        return "google"
+    src = (source_lang or "").strip().lower()
+    if src.startswith("en"):
+        return "vinai"
+    if src:
+        return "google"
+    return "google" if detect_source_script(texts) == "cjk" else "vinai"
+
+
+def is_garbage_translation(src, trans, target_lang="vi") -> bool:
+    """True when a Vietnamese translation looks like model garbage.
+
+    Signals (from the 30/11/2026 EP1 dub): stray source-script characters
+    leaked into the translation, an untranslated passthrough, one token (or
+    one two-word phrase) repeated over and over, or a runaway decode many
+    times longer than its source. A healthy translation trips none of these.
+    """
+    if trans is None:
+        return True
+    tr = str(trans).strip()
+    if not tr:
+        return True
+    s = str(src or "").strip()
+    if (target_lang or "").lower().startswith("vi"):
+        # Stray source-script characters leaked into a Vietnamese translation.
+        if _CJK_RE.search(tr):
+            return True
+        # Untranslated passthrough: the "translation" is the source itself.
+        if s and tr == s:
+            return True
+    words = [w for w in re.split(r"\s+", tr) if w]
+    if not words:
+        return True
+    from collections import Counter
+
+    def _clean(w):
+        return w.lower().strip(".,!?;:\"'()[]")
+
+    counts = Counter(_clean(w) for w in words)
+    top_word, top_n = counts.most_common(1)[0]
+    # One junk token in >=35% of the words (>=4 occurrences) — the "ten khoi"
+    # signature of the EP1 dub. A healthy line never repeats one word like that.
+    if top_word and top_n >= 4 and top_n / max(1, len(words)) >= 0.35:
+        return True
+    if len(words) > 1:
+        bigrams = Counter(zip((_clean(w) for w in words), (_clean(w) for w in words[1:])))
+        if bigrams:
+            _, top_bi_n = bigrams.most_common(1)[0]
+            if top_bi_n >= 4 and top_bi_n / max(1, len(words) - 1) >= 0.35:
+                return True
+    # Runaway length: VinAI caps at max_decoding_length tokens, so a garbage
+    # decode can be many times longer than its source. For CJK source the
+    # source is counted in characters (one Han character ~= one word);
+    # Vietnamese is longer than Chinese but never 4x the character count.
+    if _CJK_RE.search(s):
+        src_len = len(re.sub(r"\s+", "", s))
+        if src_len > 0 and len(words) > 4 * src_len:
+            return True
+    else:
+        src_words = [w for w in re.split(r"\s+", s) if w]
+        if src_words and len(words) > 3 * len(src_words):
+            return True
+    return False
+
+
+def find_garbage_translation_indices(srcs, trans_list, target_lang="vi"):
+    """Indices of translations that look like garbage (per-item check plus a
+    batch rule). The batch rule catches the EP1 signature: one junk bigram
+    showing up in >=50% of the batch (and >=5 lines) while the source lines
+    share NO common word — i.e. the model is stuck repeating itself, not
+    translating a repeated address (a legit repeated "Dai nhan" always maps
+    from the same source word, so its sources share a token)."""
+    bad = set()
+    for i, (s, t) in enumerate(zip(srcs or [], trans_list or [])):
+        if is_garbage_translation(s, t, target_lang):
+            bad.add(i)
+    n = len(trans_list or [])
+    if n >= 5:
+        from collections import defaultdict
+
+        bigram_items = defaultdict(set)
+        for i, t in enumerate(trans_list):
+            ws = [w.lower().strip(".,!?;:\"'()[]") for w in str(t or "").split() if w]
+            for bg in set(zip(ws, ws[1:])):
+                bigram_items[bg].add(i)
+        for _bg, items in bigram_items.items():
+            if len(items) >= 5 and len(items) * 2 >= n:
+                src_token_sets = []
+                for i in items:
+                    src_txt = str(srcs[i] or "")
+                    if _CJK_RE.search(src_txt):
+                        src_token_sets.append(set(src_txt))
+                    else:
+                        src_token_sets.append(set(src_txt.lower().split()))
+                shared = set.intersection(*src_token_sets) if src_token_sets else set()
+                if not shared:
+                    bad.update(items)
+    return sorted(bad)
+
+
+def _split_seg_on_gaps(seg, words, max_gap):
+    """Split one Whisper segment at inter-word silences wider than max_gap.
+    Text is rebuilt from the word strings (no separator for CJK text, one
+    space otherwise) so the translation input stays intact."""
+    pieces = []
+    cur = [words[0]]
+    for w in words[1:]:
+        if float(w.get("start", 0.0)) - float(cur[-1].get("end", 0.0)) > max_gap:
+            pieces.append(cur)
+            cur = [w]
+        else:
+            cur.append(w)
+    pieces.append(cur)
+    joiner = "" if _CJK_RE.search(seg.get("text", "")) else " "
+    out = []
+    for p in pieces:
+        piece = dict(seg)
+        piece["start"] = float(p[0].get("start", seg["start"]))
+        piece["end"] = float(p[-1].get("end", seg["end"]))
+        piece["text"] = joiner.join(str(w.get("word", "")) for w in p).strip()
+        piece["words"] = p
+        piece["word_start"] = float(p[0].get("start", piece["start"]))
+        piece["has_word_ts"] = True
+        out.append(piece)
+    return out
+
+
+def _cap_seg_duration(seg, max_dur):
+    """Cap one cue at ~max_dur seconds by cutting at the largest internal
+    word gap (or, when the speech is continuous, at the word nearest the
+    cap). Recurses until every piece fits."""
+    words = seg.get("words") or []
+    dur = float(seg.get("end", 0.0)) - float(seg.get("start", 0.0))
+    if dur <= max_dur or len(words) < 2:
+        return [seg]
+    best_gap = -1.0
+    best_idx = -1
+    for i in range(1, len(words)):
+        gap = float(words[i].get("start", 0.0)) - float(words[i - 1].get("end", 0.0))
+        if gap > best_gap:
+            best_gap = gap
+            best_idx = i
+    if best_gap > 0.30:
+        cut = best_idx
+    else:
+        # Continuous speech: cut at the word whose end is nearest max_dur.
+        start = float(seg.get("start", 0.0))
+        cut = min(
+            range(1, len(words)),
+            key=lambda i: abs(float(words[i].get("end", 0.0)) - (start + max_dur)),
+        )
+    left = _split_seg_on_gaps(seg, words[:cut], 1e9)
+    right = _split_seg_on_gaps(seg, words[cut:], 1e9)
+    out = []
+    for p in left + right:
+        out.extend(_cap_seg_duration(p, max_dur))
+    return out
+
+
+def split_long_dub_segments(segs, max_gap=0.8, max_dur=8.0):
+    """Split Whisper segments at long inter-word silences and cap one cue at
+    ~8s. 01/12/2026 (Ken order): on long multi-speaker film audio
+    Whisper+VAD merges several turns into one 18-20s segment (and invents
+    1-word 'phantom' segments spanning music) — the dub then speaks one
+    long block straight across the silences. Split on word gaps > max_gap,
+    drop single-word segments longer than 6s, and never let one cue exceed
+    ~max_dur. Segments without word timestamps pass through unchanged.
+    Two speakers are never merged back together afterwards: the merge step
+    only joins segments with the same detected gender and a gap <= 0.35s,
+    and a split gap is always > 0.8s."""
+    out = []
+    for s in segs or []:
+        words = s.get("words") or []
+        if not words:
+            out.append(s)
+            continue
+        dur = float(s.get("end", 0.0)) - float(s.get("start", 0.0))
+        if len(words) <= 1 and dur > 6.0:
+            sys.stderr.write(
+                "[WARN] Dubbing: dropping phantom segment "
+                f"({dur:.1f}s, 1 word: {words[0].get('word', '')!r})\n"
+            )
+            continue
+        for piece in _split_seg_on_gaps(s, words, max_gap):
+            out.extend(_cap_seg_duration(piece, max_dur))
+    return out
+
+
+def evaluate_dub_sync(orig_segs, dub_segs, windows=None):
+    """Score a finished dub against the original dialogue. Matches each
+    original segment inside the sampled windows to the nearest dubbed
+    segment and returns coverage + median |lag|. Thresholds come from the
+    30/11/2026 EP1 investigation: WARN when coverage < 0.70 or median
+    |lag| > 0.5s. Pure function — the caller transcribes the dub audio
+    and passes both segment lists."""
+    if not orig_segs:
+        return {"checked": 0, "matched": 0, "coverage": 0.0,
+                "median_abs_lag": None, "status": "SKIP",
+                "reason": "no original segments"}
+    checked = []
+    for s in orig_segs:
+        st = float(s.get("start", 0.0))
+        if windows and not any(w0 <= st < w1 for (w0, w1) in windows):
+            continue
+        checked.append(s)
+    if not checked:
+        return {"checked": 0, "matched": 0, "coverage": 0.0,
+                "median_abs_lag": None, "status": "SKIP",
+                "reason": "no original segments in sampled windows"}
+    lags = []
+    matched = 0
+    for s in checked:
+        st = float(s.get("start", 0.0))
+        best = None
+        for d in dub_segs or []:
+            dt = float(d.get("start", 0.0))
+            if best is None or abs(dt - st) < abs(best - st):
+                best = dt
+        if best is not None and abs(best - st) <= 3.0:
+            matched += 1
+            lags.append(abs(best - st))
+    coverage = matched / max(1, len(checked))
+    med = float(np.median(lags)) if lags else None
+    status = "OK" if (coverage >= 0.70 and (med is None or med <= 0.5)) else "WARN"
+    return {"checked": len(checked), "matched": matched,
+            "coverage": round(coverage, 3),
+            "median_abs_lag": (round(med, 3) if med is not None else None),
+            "status": status}
+
+
+def _trim_pcm_to_seconds(pcm, seconds, sr):
+    """Trim PCM to `seconds` with a 40ms fade-out so a cut cue never clicks."""
+    n = int(max(0.0, float(seconds)) * sr)
+    if n <= 0:
+        return np.asarray(pcm[:0], dtype=np.float32)
+    out = np.asarray(pcm[:n], dtype=np.float32).copy()
+    fade = min(len(out), int(0.04 * sr))
+    if fade > 1:
+        ramp = np.linspace(1.0, 0.0, fade, dtype=np.float32)
+        out[-fade:] *= ramp
+    return out
+
+
+_VAD_STATE = {"checked": False, "available": False}
+
+
+def _silero_vad_available():
+    """True only when a LOCAL Silero VAD model file is present.
+
+    01/12/2026: Silero VAD would need torch (~2 GB) which the app does not
+    bundle, and downloading a model at dub time is not acceptable — so the
+    VAD path is only used when the user has dropped a `silero_vad.jit`
+    model into the app models folder. Otherwise the Whisper first-word
+    timestamp is the anchor (see detect_dub_onset).
+    """
+    if _VAD_STATE["checked"]:
+        return _VAD_STATE["available"]
+    _VAD_STATE["checked"] = True
+    try:
+        import torch  # noqa: F401  (only probed, never required)
+        for base in (os.environ.get("APPDATA", ""), os.path.expanduser("~")):
+            if base and os.path.isfile(os.path.join(
+                base, "NeelFlow.PizzaConverter", "models", "silero_vad.jit"
+            )):
+                _VAD_STATE["available"] = True
+                break
+    except Exception:
+        _VAD_STATE["available"] = False
+    return _VAD_STATE["available"]
+
+
+def _detect_onset_silero(orig_mono, start, end, sr=48000):
+    """First speech onset in [start, end] via a local Silero VAD JIT model.
+    Returns None on any failure so the caller falls back silently."""
+    try:
+        import torch
+
+        model_path = None
+        for base in (os.environ.get("APPDATA", ""), os.path.expanduser("~")):
+            cand = os.path.join(base, "NeelFlow.PizzaConverter", "models", "silero_vad.jit") if base else ""
+            if cand and os.path.isfile(cand):
+                model_path = cand
+                break
+        if not model_path:
+            return None
+        model = torch.jit.load(model_path)
+        model.eval()
+        s0 = max(0, int(float(start) * sr))
+        s1 = min(len(orig_mono), int(float(end) * sr))
+        if s1 - s0 < int(0.5 * sr):
+            return None
+        audio = torch.from_numpy(np.asarray(orig_mono[s0:s1], dtype=np.float32))
+        with torch.no_grad():
+            stamps = model(audio, sr)  # type: ignore[operator]
+        if not stamps:
+            return None
+        first = stamps[0]
+        onset = float(start) + float(first.get("start", 0)) / float(sr)
+        return max(float(start) - 0.05, onset)
+    except Exception:
+        return None
+
+
+def detect_dub_onset(orig_mono, start, end, sr=48000, word_start=None):
+    """Anchor for one dub cue (01/12/2026, Ken order).
+
+    Priority: (1) the first Whisper word timestamp of the segment — the
+    most accurate anchor available, because it is the ASR alignment of the
+    actual spoken word, not raw energy; the 30/11/2026 EP1 investigation
+    showed the energy threshold misfires on music/Foley in film audio
+    (jitter +/-1-3s per cue). (2) Silero VAD when a local model file
+    exists (see _silero_vad_available). (3) The legacy energy-threshold
+    detector, kept for segments without word timestamps.
+    """
+    if word_start is not None:
+        try:
+            ws = float(word_start)
+        except (TypeError, ValueError):
+            ws = None
+        if ws is not None and ws >= 0.0:
+            return max(float(start) - 0.05, ws)
+    if _silero_vad_available():
+        onset = _detect_onset_silero(orig_mono, start, end, sr)
+        if onset is not None:
+            return onset
+    return _detect_orig_onset_48k(orig_mono, start, end, sr=sr)
+
 
 
 def render_studio_dubbing_mix(
@@ -1924,6 +2313,7 @@ def render_studio_dubbing_mix(
     ai_cfg: Optional[Dict[str, Any]] = None,
     ffmpeg_bin: str = "ffmpeg",
     progress_cb: Optional[Callable[[int, str], None]] = None,
+    source_lang: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """
     End-to-end 48kHz Stereo Studio Video Dubbing Audio Renderer:
@@ -2066,6 +2456,17 @@ def render_studio_dubbing_mix(
     speech_spans: List[Tuple[int, int]] = []
     cursor_sample = 0
 
+    # 01/12/2026 (Ken order): Vietnamese dubbing Chinese dialogue gets a
+    # higher time-fit ceiling (ZH_VI_MAX_TEMPO) — one Han character usually
+    # becomes several Vietnamese syllables, so the 1.28x/1.36x caps cannot
+    # fit the cue into its slot and the overflow cascades.
+    pair_max_tempo = (
+        ZH_VI_MAX_TEMPO
+        if (source_lang or "").lower().startswith("zh")
+        and (lang_code or "").lower().startswith("vi")
+        else None
+    )
+
     # Pre-load & parallel formant-preserving Time-Fit (`rubberband`) using 6 workers (6x faster on long videos)
     preloaded_pcm: dict = {}
     # 30/11/2026 sync fix: mono original for onset detection (shared read-only).
@@ -2091,14 +2492,20 @@ def render_studio_dubbing_mix(
         # 30/11/2026 sync fix: anchor the slot to the DETECTED speech onset,
         # not the subtitle start (subtitles lead the mouth by ~0.3s). The onset
         # is stored on the seg so the placement loop uses the same anchor.
-        onset = _detect_orig_onset_48k(orig_mono, orig_start, orig_end, sr=sr)
+        # 01/12/2026: prefer the Whisper first-word timestamp (see
+        # detect_dub_onset) — the energy threshold misfires on music/Foley
+        # in film audio (EP1 investigation: jitter +/-1-3s per cue).
+        onset = detect_dub_onset(
+            orig_mono, orig_start, orig_end, sr=sr,
+            word_start=s.get("word_start"),
+        )
         s["_onset_sec"] = onset
         next_orig_start = float(segs[idx + 1].get("start", total_samples / float(sr))) if idx + 1 < total_cues else (total_samples / float(sr) + 1.5)
         trailing_gap = max(0.0, next_orig_start - orig_end)
         borrow_trail = min(0.34, max(0.0, trailing_gap - 0.05) * 0.85)
         est_slot = max(0.22, (orig_end + borrow_trail) - onset)
         tts_dur = len(pcm) / float(sr)
-        fit_tempo = _fit_tempo_for_slot(tts_dur, est_slot, trailing_gap)
+        fit_tempo = _fit_tempo_for_slot(tts_dur, est_slot, trailing_gap, max_tempo=pair_max_tempo)
         if fit_tempo is not None:
             stretched_wav = os.path.join(tmp_dir, f"cue_fit48k_{idx:04d}.wav")
             tf_filters = build_tempo_pitch_filters(ff, tempo=fit_tempo, pitch_st=0.0, sample_rate=sr)
@@ -2157,7 +2564,7 @@ def render_studio_dubbing_mix(
         # differs from the tempo already applied — never double-fit a cue.
         # 30/11/2026 sync fix.
         cue_wav = s.get("cue_wav_48k")
-        refit_tempo = _fit_tempo_for_slot(tts_dur, slot_dur, trailing_gap)
+        refit_tempo = _fit_tempo_for_slot(tts_dur, slot_dur, trailing_gap, max_tempo=pair_max_tempo)
         prev_tempo = s.get("_fit_tempo")
         if (
             refit_tempo is not None
@@ -2180,6 +2587,38 @@ def render_studio_dubbing_mix(
                     pcm_fit = np.mean(pcm_fit, axis=1)
                 pcm = trim_pcm_silence_48k(np.asarray(pcm_fit, dtype=np.float32), sr=sr)
                 s["_fit_tempo"] = refit_tempo
+
+        # 01/12/2026 slot-overflow guard (Ken order): a cue that starts
+        # >1.0s late (cursor pushed by an overflowing earlier cue) or still
+        # overflows its window after the max time-fit is trimmed to its
+        # window (or dropped when the window is <0.5s) instead of cascading
+        # the delay into every later cue. The old "never chop" rule is what
+        # turned one garbage translation into a 23s monologue over the whole
+        # opening scene of the EP1 dub. Every trim/drop is logged and
+        # flagged on the seg for the post-dub QC report.
+        late_sec = (start_pos / float(sr)) - onset_sec
+        window_sec = elastic_end_sec - (start_pos / float(sr))
+        tts_dur_now = len(pcm) / float(sr)
+        if late_sec > 1.0 or tts_dur_now > window_sec * 1.15:
+            if window_sec >= 0.5:
+                pcm = _trim_pcm_to_seconds(pcm, window_sec, sr)
+                s["dub_trimmed"] = True
+                sys.stderr.write(
+                    "[WARN] Dubbing cue "
+                    f"{idx}: starts {late_sec:.2f}s late / {tts_dur_now:.2f}s "
+                    f"vs {window_sec:.2f}s window; trimmed to fit "
+                    "(overflow guard 01/12/2026).\n"
+                )
+            else:
+                s["dub_start"] = orig_start
+                s["dub_end"] = orig_end
+                s["dub_dropped"] = True
+                sys.stderr.write(
+                    "[WARN] Dubbing cue "
+                    f"{idx}: dropped — starts {late_sec:.2f}s late with only "
+                    f"{window_sec:.2f}s window left (overflow guard 01/12/2026).\n"
+                )
+                continue
 
         # Place full un-chopped sentence cleanly into timeline (NEVER slice mid-word!)
         end_pos = start_pos + len(pcm)

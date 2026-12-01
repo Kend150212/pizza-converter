@@ -1273,7 +1273,10 @@ def translate_batch_offline(texts, target_lang):
     creator_clues = ["subscribe", "channel", "welcome back", "in this video", "challenge", "dollars", "fans", "let's see", "you guys", "$"]
     is_creator = sum(1 for k in creator_clues if k in full_txt) >= 2
 
-    if target_lang.lower().startswith("vi"):
+    # 01/12/2026: VinAI en2vi is ENGLISH->Vietnamese only — never feed it
+# CJK source (the 30/11/2026 EP1 dub got garbage back from exactly
+# that). CJK batches go straight to the Google path below.
+    if target_lang.lower().startswith("vi") and not re.search(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]", " ".join(texts)):
         try:
             v_dir = os.path.join(os.environ.get("APPDATA", ""), "NeelFlow.PizzaConverter", "models", "vinai-en2vi-v2-ct2-int8")
             if os.path.isfile(os.path.join(v_dir, "model.bin")):
@@ -1283,7 +1286,7 @@ def translate_batch_offline(texts, target_lang):
                 trans = ctranslate2.Translator(v_dir, device="cpu", compute_type="int8", intra_threads=max(2, (os.cpu_count() or 4) // 2))
                 vi_tok = "vi_VN"
                 src_toks = [tok.encode(t).tokens for t in texts]
-                res = trans.translate_batch(src_toks, target_prefix=[[vi_tok] for _ in texts], beam_size=1, max_decoding_length=128)
+                res = trans.translate_batch(src_toks, target_prefix=[[vi_tok] for _ in texts], beam_size=1, max_decoding_length=64)
                 out = []
                 for r in res:
                     hyp = r.hypotheses[0]
@@ -1681,7 +1684,10 @@ def translate_batch_offline(texts, target_lang):
     is_creator = sum(1 for k in creator_clues if k in full_txt) >= 2
     norm_texts = [pre_normalize_spoken_english_offline(t) for t in texts]
 
-    if target_lang.lower().startswith("vi"):
+    # 01/12/2026: VinAI en2vi is ENGLISH->Vietnamese only — never feed it
+# CJK source (the 30/11/2026 EP1 dub got garbage back from exactly
+# that). CJK batches go straight to the Google path below.
+    if target_lang.lower().startswith("vi") and not re.search(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]", " ".join(texts)):
         try:
             v_dir = os.path.join(os.environ.get("APPDATA", ""), "NeelFlow.PizzaConverter", "models", "vinai-en2vi-v2-ct2-int8")
             if os.path.isfile(os.path.join(v_dir, "model.bin")):
@@ -1691,7 +1697,7 @@ def translate_batch_offline(texts, target_lang):
                 trans = ctranslate2.Translator(v_dir, device="cpu", compute_type="int8", intra_threads=max(2, (os.cpu_count() or 4) // 2))
                 vi_tok = "vi_VN"
                 src_toks = [tok.encode(t).tokens for t in norm_texts]
-                res = trans.translate_batch(src_toks, target_prefix=[[vi_tok] for _ in norm_texts], beam_size=1, max_decoding_length=128)
+                res = trans.translate_batch(src_toks, target_prefix=[[vi_tok] for _ in norm_texts], beam_size=1, max_decoding_length=64)
                 out = []
                 for r in res:
                     hyp = r.hypotheses[0]
@@ -2696,7 +2702,7 @@ def translate_batch_vinai(texts, tl):
     try:
         source_tokens = [tok.encode(t).tokens for t in texts]
         target_prefix = [[vi_token] for _ in texts]
-        results = trans.translate_batch(source_tokens, target_prefix=target_prefix, beam_size=1, max_decoding_length=128)
+        results = trans.translate_batch(source_tokens, target_prefix=target_prefix, beam_size=1, max_decoding_length=64)
         out = []
         for res in results:
             hyp = res.hypotheses[0]
@@ -2741,14 +2747,37 @@ def translate_batch_google(texts, tl):
         out.extend(part_list)
     return out
 
-def translate_batch_offline(texts, tl):
+def translate_batch_offline(texts, tl, source_lang=None):
+    """Offline translation with source-language routing (01/12/2026, Ken order).
+
+    VinAI en2vi is an ENGLISH->Vietnamese model: it must only ever see
+    English source. The 30/11/2026 EP1 dub fed it Chinese dialogue and got
+    garbage back ("ten khoi" in almost every line) because the old code
+    tried VinAI first for every Vietnamese target. Routing is decided by
+    tts_provider.choose_translation_engine (Whisper's detected language,
+    else the script heuristic); a VinAI result that still looks like
+    garbage is re-translated with Google per line.
+    """
     if not texts or not tl:
         return texts
-    norm_texts = [pre_normalize_spoken_english_offline(t) for t in texts]
-    if tl.lower().startswith("vi"):
+    engine = tts_provider.choose_translation_engine(source_lang, tl, texts)
+    if engine == "vinai":
+        norm_texts = [pre_normalize_spoken_english_offline(t) for t in texts]
         vinai_out = translate_batch_vinai(norm_texts, tl)
         if vinai_out and len(vinai_out) == len(texts):
-            return vinai_out
+            bad = tts_provider.find_garbage_translation_indices(texts, vinai_out, tl)
+            if not bad:
+                return vinai_out
+            sys.stderr.write(
+                f"[WARN] VinAI garbage translation in {len(bad)} of {len(texts)} "
+                "lines; re-translating those with Google.\n"
+            )
+            google_out = translate_batch_google([texts[i] for i in bad], tl)
+            out = list(vinai_out)
+            for j, i in enumerate(bad):
+                if j < len(google_out):
+                    out[i] = google_out[j]
+            return out
     return translate_batch_google(texts, tl)
 
 def has_speakable_text(txt):
@@ -2781,6 +2810,68 @@ def merge_short_dub_segments(segs):
         else:
             merged.append(dict(nxt))
     return merged
+
+def check_dub_sync_qc(model, mixed_wav, segs, audio_dur, ffmpeg_bin):
+    """Post-dub sync gate (01/12/2026, Ken order): sample the finished mix
+    (3 windows x 90s, fewer for short audio), transcribe the dubbed voice
+    and score it against the original segments with
+    tts_provider.evaluate_dub_sync. Prints a [DUB_QC] line and warns (never
+    fails the job) when coverage < 0.70 or median |lag| > 0.5s, so a bad dub
+    is caught before Ken has to watch it by hand."""
+    try:
+        dur = max(1.0, float(audio_dur))
+        if dur <= 200.0:
+            windows = [(0.0, min(dur, 120.0))]
+        else:
+            mid = dur / 2.0
+            windows = [(0.0, 90.0), (max(0.0, mid - 45.0), min(dur, mid + 45.0)), (max(0.0, dur - 90.0), dur)]
+        dub_segs = []
+        for (w0, w1) in windows:
+            qdir = tempfile.mkdtemp(prefix="pizza_dubqc_")
+            try:
+                clip = os.path.join(qdir, "clip.wav")
+                subprocess.run(
+                    [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error",
+                     "-ss", str(w0), "-t", str(w1 - w0),
+                     "-i", mixed_wav, "-vn", "-ac", "1", "-ar", "16000", "-f", "wav", clip],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=CREATE_NO_WINDOW, check=False
+                )
+                if not os.path.isfile(clip) or os.path.getsize(clip) < 1024:
+                    continue
+                dgen, _dinfo = model.transcribe(
+                    clip, language="vi", beam_size=2, word_timestamps=False,
+                    vad_filter=True,
+                    vad_parameters=dict(min_silence_duration_ms=250, speech_pad_ms=80),
+                    condition_on_previous_text=False, no_speech_threshold=0.6,
+                )
+                for ds in dgen:
+                    if getattr(ds, "no_speech_prob", 0.0) > 0.85:
+                        continue
+                    txt = (ds.text or "").strip()
+                    if not txt:
+                        continue
+                    dub_segs.append({"start": float(ds.start) + w0, "end": float(ds.end) + w0, "text": txt})
+            finally:
+                shutil.rmtree(qdir, ignore_errors=True)
+        res = tts_provider.evaluate_dub_sync(segs, dub_segs, windows=windows)
+        res["dropped_cues"] = sum(1 for s in segs if s.get("dub_dropped"))
+        res["trimmed_cues"] = sum(1 for s in segs if s.get("dub_trimmed"))
+        res["windows"] = [[round(a, 1), round(b, 1)] for (a, b) in windows]
+        sys.stderr.write(f"[DUB_QC] {json.dumps(res, ensure_ascii=False)}\n")
+        if res["status"] == "WARN":
+            sys.stderr.write(
+                "[WARN] Dub QC WARN: coverage "
+                f"{res['coverage']:.0%}, median |lag| {res['median_abs_lag']}s "
+                "(thresholds: coverage >= 70%, median |lag| <= 0.5s). "
+                "Check the dubbed audio before sharing.\n"
+            )
+            emit_prog(92, f"Dub QC warning: coverage {res['coverage']:.0%}, median lag {res['median_abs_lag']}s — check the dubbed audio.")
+        else:
+            emit_prog(92, f"Dub QC {res['status']}: coverage {res['coverage']:.0%}, median lag {res['median_abs_lag']}s.")
+        return res
+    except Exception as e:
+        sys.stderr.write(f"[DUB_QC] skipped: {e}\n")
+        return {"status": "SKIP", "reason": str(e)}
 
 tmp_dir = tempfile.mkdtemp(prefix="pizza_dub_")
 try:
@@ -2849,13 +2940,32 @@ try:
             "gender": det_gender,
             "f0": f0_hz,
             "f0_valid": f0_valid,
+            # 01/12/2026: keep the word timestamps — the silence-split and
+            # the word-anchored onset both need them.
+            "words": [{"word": w.word, "start": float(w.start), "end": float(w.end)} for w in words_list],
+            "word_start": float(words_list[0].start) if words_list else None,
+            "has_word_ts": bool(words_list),
         })
 
     if not segs:
         raise RuntimeError("No spoken dialogue detected in video to dub.")
 
+    # Whisper's detected source language drives translation routing
+    # (01/12/2026): VinAI en2vi must only ever see English source.
+    detected_lang = getattr(_info, "language", None) or None
+    if detected_lang:
+        sys.stderr.write(f"[INFO] Dubbing: Whisper detected source language: {detected_lang}\n")
+
     # Lock consistent speaker gender & speaker labels across the video
     unify_speaker_genders(segs, dub_voice)
+    # 01/12/2026: split Whisper segments at long inter-word silences and cap
+    # one cue at ~8s BEFORE merging — on long multi-speaker film audio
+    # Whisper+VAD merges several turns into one 18-20s segment and the dub
+    # then speaks one long block across the silences (EP1 opening).
+    n_before_split = len(segs)
+    segs = tts_provider.split_long_dub_segments(segs)
+    if len(segs) != n_before_split:
+        sys.stderr.write(f"[INFO] Dubbing: silence-split {n_before_split} -> {len(segs)} segments\n")
     segs = merge_short_dub_segments(segs)
 
     emit_prog(35, f"Translating {len(segs)} dialogue segments -> {lang_code.upper()}...")
@@ -2878,7 +2988,7 @@ try:
         raise RuntimeError("Cloud-only dubbing is ON and cloud translation failed. No local translation was used; the job stopped. Check your cloud provider / network and retry, or turn off Cloud-Only Dubbing.")
     else:
         role_mode = analyze_kinship_context(segs, dub_context)
-        trans_list = translate_batch_offline([s["text"] for s in segs], lang_code)
+        trans_list = translate_batch_offline([s["text"] for s in segs], lang_code, source_lang=detected_lang)
         for idx_s, (s, tr) in enumerate(zip(segs, trans_list)):
             if lang_code.lower().startswith("vi"):
                 local_parts = [s["text"]]
@@ -2902,11 +3012,16 @@ try:
         ai_cfg=AI_CFG,
         ffmpeg_bin=ffmpeg_bin,
         progress_cb=lambda p, m: emit_prog(p, m),
+        source_lang=detected_lang,
     )
     for s in segs:
         s["trans_text"] = (s.get("text") or s.get("trans_text") or "").strip()
     if not os.path.isfile(mixed_wav) or os.path.getsize(mixed_wav) < 1024:
         raise RuntimeError("Studio 48kHz dubbing mix failed to generate output audio.")
+
+    # 01/12/2026 post-dub QC gate (Ken order): sample-check the finished mix
+    # and warn when the dub is off — never fail the job on a QC error.
+    check_dub_sync_qc(model, mixed_wav, segs, audio_dur, ffmpeg_bin)
 
     emit_prog(93, "Encoding final 48kHz stereo dubbed MP4 video...")
     ff_err_state = {"msg": ""}
