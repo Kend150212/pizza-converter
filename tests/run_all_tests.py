@@ -40,6 +40,11 @@ from test_dub_sidecar import (
 )
 # 01/12/2026 - Studio Voice tooltip + active voice name (Ken order).
 from test_radial_studio_voice import TestRadialStudioVoice
+# 04/12/2026 - AI SHORTS long-path auto-shorten (Ken order: "tu dong sua lai ten neu bi dai qua").
+from test_ai_shorts_long_path import (
+    TestHighlightPathsShortNamesUnchanged, TestHighlightPathsLongStem,
+    TestHighlightPathsWiring,
+)
 
 def run_suite(tiers=None, verbose=False, json_output=False):
     suite = unittest.TestSuite()
@@ -54,7 +59,9 @@ def run_suite(tiers=None, verbose=False, json_output=False):
                 TestEvaluateDubSync, TestSlotOverflowGuard, TestDubScriptWiring,
                 TestBuildDubSrtText, TestParseSrtText, TestDubSidecarPaths,
                 TestSaveLoadRoundTrip, TestLoadFallbacks, TestDubSidecarWiring,
-                TestRadialStudioVoice):
+                TestRadialStudioVoice,
+                TestHighlightPathsShortNamesUnchanged, TestHighlightPathsLongStem,
+                TestHighlightPathsWiring):
         tier5_suite.addTests(loader.loadTestsFromTestCase(_tc))
 
     tier_map = {

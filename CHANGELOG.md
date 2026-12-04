@@ -2,6 +2,14 @@
 
 All notable changes to Pizza Converter. Format: date, what changed, why (short).
 
+## [1.0.8.6] - 2026-12-04
+
+### Fixed
+- AI SHORTS failed with "FileNotFoundError: [Errno 2] No such file or directory" on long video titles (Ken bug report 04/12/2026 10:53 ET - REPLAY Nvidia Jensen Huang video, failed twice at 10:44 + 10:52 ET). ROOT CAUSE: the highlight clip path was 284 chars - Windows caps paths at 260 and long paths are off on this PC (LongPathsEnabled=0), so ffmpeg (long-path aware) could WRITE the clip but Python could never open/stat it again (os.path.isfile -> False, then shutil.copyfile raised the FileNotFoundError). The clip name repeated the long video stem twice ("<stem>_AI_Highlights/<stem>_Highlight_NN_<tag>.mp4"). FIX (Ken order 04/12/2026 11:00 ET, "tu dong sua lai ten neu bi dai qua"): the app now shortens generated highlight paths automatically - every generated path is kept <= 240 chars. Short names are unchanged; a too-long clip drops the repeated video stem and keeps the AI summary title as the identifier ("<stem>_Highlight_01_No_One_Above_Law.mp4" -> "Highlight_01_No_One_Above_Law.mp4"), truncating the title only if still too long; a too-long highlights folder stem is cut the same way. The clip index is always kept so clips never collide, and every shortening is logged as [PATH-SHORTEN] (old name -> new name). The user's original video file is never renamed. The same 240-char guard now applies to the generated AI Studio output name in Rust (short_01 / summary_highlight / best_highlight / clean_speech). Re-running AI SHORTS on a video with over-long clips from an older version no longer crashes - the old files are never opened, the new clips use short names.
+
+### Tests
+- New `tests/test_ai_shorts_long_path.py` (11 tests, Tier 5): short names byte-identical to the old format, the exact Nvidia case (284-char old path -> all new paths <= 240), stem dropped / AI title + index kept, per-index uniqueness, very long tag truncation, deep output dir folder shortening, 120-char stem, determinism, and wiring checks for both the Python worker and the Rust guard. Full suite: Python 195/195, Rust src-tauri 74/74.
+
 ## [1.0.8.5] - 2026-12-01
 
 ### Fixed

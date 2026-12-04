@@ -1282,6 +1282,84 @@ def render_clip_with_ffmpeg(
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+# 2026-12-04 (1.0.8.6) - Windows MAX_PATH guard for AI SHORTS output names.
+# Ken bug report 04/12/2026: AI SHORTS on the Nvidia Jensen Huang video failed
+# twice with "FileNotFoundError: [Errno 2] No such file or directory" for a
+# highlight clip whose full path was 284 chars. Windows caps paths at 260
+# chars and this PC has long paths off (LongPathsEnabled=0), so ffmpeg
+# (long-path aware) could WRITE the 284-char file but Python could never
+# open/stat it again (os.path.isfile -> False, shutil.copyfile -> the
+# FileNotFoundError above). The clip name repeats the (long) video stem
+# twice - once in the "<stem>_AI_Highlights" folder, once in the file
+# "<stem>_Highlight_NN_<tag>.mp4" - so long YouTube-style titles blow the
+# limit. Fix: keep every generated path <= 240 chars. Short names are
+# returned unchanged; long ones drop the repeated stem and keep the AI
+# summary title (tag_label) as the main identifier. The user's original
+# video file is NEVER renamed - only app-generated output names.
+MAX_SAFE_PATH_LEN = 240
+MAX_HIGHLIGHT_TAG_LEN = 40
+
+
+def _clean_highlight_tag(tag_label):
+    """Sanitize an AI highlight title for use in a file name."""
+    tag = re.sub(r"[^\w]+", "_", str(tag_label or "").strip()).strip("_")
+    return tag or "Highlight"
+
+
+def _truncate_text(text, max_len):
+    text = (text or "").strip()
+    if len(text) <= max_len:
+        return text
+    return text[:max_len].rstrip("_- ")
+
+
+def shorten_highlights_folder(out_dir, stem):
+    """Folder for AI SHORTS clips, kept short enough that clip paths fit.
+
+    Returns the folder path. Logs [PATH-SHORTEN] when the stem had to be cut.
+    """
+    folder = os.path.join(out_dir, f"{stem}_AI_Highlights")
+    # Reserve room for the longest clip file name we may put inside.
+    reserve = len("Highlight_99_") + MAX_HIGHLIGHT_TAG_LEN + len(".mp4") + 1
+    if len(folder) + reserve <= MAX_SAFE_PATH_LEN:
+        return folder
+    keep = max(8, MAX_SAFE_PATH_LEN - reserve - len(out_dir) - 1 - len("_AI_Highlights"))
+    short_stem = _truncate_text(stem, keep) or "video"
+    short_folder = os.path.join(out_dir, f"{short_stem}_AI_Highlights")
+    print(f"[PATH-SHORTEN] highlights folder too long ({len(folder)} chars) "
+          f"for Windows MAX_PATH: '{folder}' -> '{short_folder}'", flush=True)
+    return short_folder
+
+
+def highlight_clip_path(shorts_dir, stem, tag_label, idx):
+    """Full path of one highlight clip, guaranteed <= MAX_SAFE_PATH_LEN.
+
+    Short names are returned exactly as before. When the path would be too
+    long, the repeated video stem is dropped from the file name and the AI
+    summary title (tag_label) becomes the identifier:
+    "<stem>_Highlight_01_<tag>.mp4" -> "Highlight_01_<tag>.mp4". A tag that
+    is still too long is truncated to fit. The clip index is always kept,
+    so clips in one run can never collide.
+    """
+    tag = _truncate_text(_clean_highlight_tag(tag_label), MAX_HIGHLIGHT_TAG_LEN)
+    fname = f"{stem}_Highlight_{idx:02d}_{tag}.mp4"
+    clip = os.path.join(shorts_dir, fname)
+    if len(clip) <= MAX_SAFE_PATH_LEN:
+        return clip
+    short_fname = f"Highlight_{idx:02d}_{tag}.mp4"
+    short_clip = os.path.join(shorts_dir, short_fname)
+    print(f"[PATH-SHORTEN] highlight clip too long ({len(clip)} chars) "
+          f"for Windows MAX_PATH: '{fname}' -> '{short_fname}'", flush=True)
+    if len(short_clip) <= MAX_SAFE_PATH_LEN:
+        return short_clip
+    room = MAX_SAFE_PATH_LEN - len(shorts_dir) - 1 - len(f"Highlight_{idx:02d}_.mp4")
+    tag2 = _truncate_text(tag, max(4, room)) or "Clip"
+    fname2 = f"Highlight_{idx:02d}_{tag2}.mp4"
+    print(f"[PATH-SHORTEN] highlight tag truncated to fit Windows MAX_PATH: "
+          f"'{tag}' -> '{tag2}'", flush=True)
+    return os.path.join(shorts_dir, fname2)
+
+
 def main():
     ai_cfg = read_stdin_payload()
     in_path = sys.argv[1]
@@ -1322,11 +1400,15 @@ def main():
 
     if mode == "ai_shorts" and len(clip_groups) > 1:
         stem = os.path.splitext(os.path.basename(in_path))[0]
-        shorts_dir = os.path.join(out_dir, f"{stem}_AI_Highlights")
+        # 2026-12-04 (1.0.8.6): shorten generated highlight paths (see
+        # shorten_highlights_folder / highlight_clip_path). Over-long files
+        # left in this folder by older versions are never opened here, so a
+        # re-run cannot crash on them; the new clips use short names.
+        shorts_dir = shorten_highlights_folder(out_dir, stem)
         os.makedirs(shorts_dir, exist_ok=True)
         produced = []
         for idx, (tag_label, seg_grp) in enumerate(clip_groups, start=1):
-            clip_out = os.path.join(shorts_dir, f"{stem}_Highlight_{idx:02d}_{tag_label}.mp4")
+            clip_out = highlight_clip_path(shorts_dir, stem, tag_label, idx)
             render_clip_with_ffmpeg(
                 ffmpeg_bin, in_path, clip_out, seg_grp, aspect, captions_on, orig_w, orig_h, tier,
                 cap_style=cap_style, clip_idx=idx, total_clips=len(clip_groups), ai_cfg=ai_cfg, target_lang=target_lang

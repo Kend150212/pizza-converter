@@ -484,6 +484,29 @@ pub fn run_python_streaming(
     run_python_streaming_with_ai(app, target_id, file_label, None, script, args)
 }
 
+/// 2026-12-04 (1.0.8.6): keep an app-generated output stem short enough
+/// that the full output path stays <= 240 chars. Windows MAX_PATH is 260
+/// and long paths are off on some PCs; Python then cannot open a path
+/// ffmpeg wrote fine (AI SHORTS FileNotFoundError on a 284-char highlight
+/// clip, Ken report 04/12/2026). Short names pass through unchanged; only
+/// the generated stem is truncated, never the user's source file.
+fn shorten_generated_stem(parent: &Path, stem: &str, suffix: &str, ext: &str) -> String {
+    const MAX_SAFE_PATH_LEN: usize = 240;
+    let full_len =
+        parent.to_string_lossy().len() + 1 + stem.len() + 1 + suffix.len() + 1 + ext.len();
+    if full_len <= MAX_SAFE_PATH_LEN {
+        return stem.to_string();
+    }
+    let budget = MAX_SAFE_PATH_LEN
+        .saturating_sub(parent.to_string_lossy().len() + 1 + 1 + suffix.len() + 1 + ext.len())
+        .max(8);
+    let mut short = stem.to_string();
+    while short.len() > budget {
+        short.pop();
+    }
+    short.trim_end_matches(['_', '-', ' ']).to_string()
+}
+
 /// Execute the AI Video Highlight pipeline for `ai_shorts`, `ai_summary`, `ai_compilation`, or `ai_clean_um`.
 pub fn run_ai_video_studio(
     app: &tauri::AppHandle,
@@ -494,14 +517,6 @@ pub fn run_ai_video_studio(
     let ffmpeg_bin = convertx_engine::av::find_ffmpeg()
         .ok_or_else(|| "FFmpeg not found".to_string())?;
 
-    let stem = input
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("video");
-    let file_label = input
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or(stem);
     let suffix = match mode {
         "ai_shorts" => "short_01",
         "ai_summary" => "summary_highlight",
@@ -509,6 +524,26 @@ pub fn run_ai_video_studio(
         "ai_clean_um" => "clean_speech",
         _ => "ai_highlight",
     };
+    let stem = input
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("video");
+    // 2026-12-04 (1.0.8.6): keep the generated output path <= 240 chars
+    // (Windows MAX_PATH is 260; long paths are off on some PCs and Python
+    // cannot open a >260-char path even when ffmpeg wrote it fine - AI
+    // SHORTS FileNotFoundError on a 284-char highlight clip). Short names
+    // pass through unchanged; only the generated stem is truncated, never
+    // the user's source file.
+    let stem = shorten_generated_stem(
+        input.parent().unwrap_or_else(|| Path::new(".")),
+        stem,
+        suffix,
+        "mp4",
+    );
+    let file_label = input
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(stem.as_str());
     let fake_in = input.with_file_name(format!("{stem}_{suffix}.mp4"));
     let primary_out = crate::config::resolve_output(app, &fake_in, "mp4");
     let out_dir = primary_out
@@ -5732,5 +5767,32 @@ finally:
         Ok(out_s)
     } else {
         Err("AI Review video file was not created".into())
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shorten_generated_stem_keeps_short_names() {
+        let parent = Path::new(r"C:\Users\Ken Dao\Downloads\Pizza-Converter");
+        let stem = "Lauren Tan - SpaceXAI engineer [EWSUvEyFwjc]";
+        assert_eq!(shorten_generated_stem(parent, stem, "short_01", "mp4"), stem);
+    }
+
+    #[test]
+    fn shorten_generated_stem_truncates_long_names() {
+        // The Nvidia stem (95 chars) does NOT trip this guard: its
+        // "_short_01" output is only ~153 chars. The guard trips when the
+        // stem itself is so long that stem + suffix exceeds 240 chars.
+        let parent = Path::new(r"C:\Users\Ken Dao\Downloads\Pizza-Converter");
+        let stem = "A".repeat(200);
+        let short = shorten_generated_stem(parent, &stem, "short_01", "mp4");
+        assert!(short.len() < stem.len());
+        assert!(short.chars().all(|c| c == 'A'));
+        let full = parent.join(format!("{short}_short_01.mp4"));
+        assert!(full.to_string_lossy().len() <= 240);
     }
 }

@@ -1,12 +1,12 @@
 {
-  "timestamp": "2026-12-01T16:11:40.338229+00:00",
+  "timestamp": "2026-12-04T16:07:54.256972+00:00",
   "overall_status": "PASSED",
-  "total_run": 184,
-  "total_passed": 184,
+  "total_run": 195,
+  "total_passed": 195,
   "total_failures": 0,
   "total_errors": 0,
   "total_skipped": 0,
-  "total_duration_sec": 1.739,
+  "total_duration_sec": 5.047,
   "tiers": [
     {
       "tier": 1,
@@ -17,7 +17,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "duration_sec": 0.163,
+      "duration_sec": 0.24,
       "failure_details": []
     },
     {
@@ -29,7 +29,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "duration_sec": 0.384,
+      "duration_sec": 0.245,
       "failure_details": []
     },
     {
@@ -41,7 +41,7 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "duration_sec": 0.1,
+      "duration_sec": 0.061,
       "failure_details": []
     },
     {
@@ -53,19 +53,19 @@
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "duration_sec": 0.016,
+      "duration_sec": 0.009,
       "failure_details": []
     },
     {
       "tier": 5,
       "name": "Tier 5: Dubbing & Downloader Extensions",
       "status": "PASS",
-      "run": 93,
-      "passed": 93,
+      "run": 104,
+      "passed": 104,
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "duration_sec": 1.075,
+      "duration_sec": 4.491,
       "failure_details": []
     }
   ]
