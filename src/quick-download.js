@@ -62,8 +62,33 @@
     );
   }
 
+  // 06/12/2026 — 1.0.8.7: torrent/magnet inputs. Mirrors the Rust
+  // classify_torrent_input(): magnet needs `xt=urn:btih:` + a hash;
+  // .torrent needs an http(s) URL or a real local file path (a bare
+  // word ending in .torrent is not a download). Checked BEFORE any
+  // http(s) handling so magnet links pass through untouched.
+  function isTorrentInput(raw) {
+    if (!raw || typeof raw !== 'string') return false;
+    const trimmed = raw.trim();
+    if (!trimmed) return false;
+    const lower = trimmed.toLowerCase();
+    if (lower.startsWith('magnet:?')) {
+      const idx = lower.indexOf('xt=urn:btih:');
+      if (idx === -1) return false;
+      const rest = lower.slice(idx + 'xt=urn:btih:'.length);
+      return /^[a-z0-9]+/i.test(rest);
+    }
+    const pathPart = trimmed.split(/[?#]/)[0];
+    if (!/\.torrent$/i.test(pathPart)) return false;
+    if (/^https?:\/\//i.test(lower)) return true;
+    // Windows absolute path (C:\... or \\server\...) to a real .torrent file.
+    return /^[a-z]:\\|^\\\\/i.test(trimmed);
+  }
+
   function classifyPlatform(url) {
     if (!url || typeof url !== 'string') return null;
+    // 06/12/2026 — 1.0.8.7: torrent first, before http(s) patterns.
+    if (isTorrentInput(url)) return 'torrent';
     const trimmed = extractFirstHttpUrl(url);
     for (const [platform, patterns] of Object.entries(PLATFORM_PATTERNS)) {
       for (const pat of patterns) {
@@ -75,6 +100,9 @@
 
   function isValidVideoUrl(url) {
     if (!url || typeof url !== 'string') return false;
+    // 06/12/2026 — 1.0.8.7: magnet links and .torrent files/URLs are valid
+    // download inputs even though they are not http(s) video URLs.
+    if (isTorrentInput(url)) return true;
     const trimmed = extractFirstHttpUrl(url);
     if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) return false;
     return classifyPlatform(trimmed) !== null;
@@ -90,6 +118,8 @@
       twitter: { label: 'X / Twitter', badgeClass: 'badge-twitter' },
       iqiyi: { label: 'iQIYI', badgeClass: 'badge-iqiyi' },
       shortener: { label: 'Short Link', badgeClass: 'badge-generic' },
+      // 06/12/2026 — 1.0.8.7: torrent/magnet downloads via aria2c.
+      torrent: { label: 'Torrent', badgeClass: 'badge-generic' },
     };
     return badges[platform] || { label: 'Ready', badgeClass: 'badge-generic' };
   }
@@ -338,7 +368,7 @@
     const url = extractFirstHttpUrl(urlInput.value);
 
     if (!isValidVideoUrl(url)) {
-      showStatus('Please enter a valid video URL (YouTube, TikTok, Facebook, Instagram, X, iQIYI)', 'error');
+      showStatus('Please enter a valid video URL (YouTube, TikTok, Facebook, Instagram, X, iQIYI) or a magnet link / .torrent file', 'error');
       urlInput.focus();
       return;
     }

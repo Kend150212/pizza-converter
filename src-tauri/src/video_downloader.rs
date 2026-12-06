@@ -37,6 +37,12 @@ pub struct VideoDlEnvStatus {
     pub phantomjs_found: bool,
     pub phantomjs_path: Option<String>,
     pub phantomjs_version: Option<String>,
+    // 06/12/2026 — 1.0.8.7: aria2c powers torrent/magnet downloads
+    // (direct aria2c, no yt-dlp). Same external-program rule as the
+    // others — resolved by find_aria2c(), never bundled (GPLv2).
+    pub aria2c_found: bool,
+    pub aria2c_path: Option<String>,
+    pub aria2c_version: Option<String>,
     pub install_hint_windows: String,
     pub install_hint_macos: String,
     pub default_output_dir: Option<String>,
@@ -854,6 +860,19 @@ pub async fn video_dl_check_env(app: AppHandle) -> Result<VideoDlEnvStatus, Stri
     // pill state can be verified from %TEMP%\pizza-phantomjs-diag.log.
     log_phantomjs_diagnostic("env-check");
 
+    // 06/12/2026 — 1.0.8.7: report aria2c too — it powers torrent/magnet
+    // downloads (direct aria2c, no yt-dlp). Version line is
+    // "aria2 version 1.37.0", so the prefix is stripped for the pill.
+    let aria2c_path = find_aria2c();
+    let aria2c_version = aria2c_path.as_deref().and_then(|p| {
+        get_binary_version(p, "--version").map(|v| {
+            v.strip_prefix("aria2 version ")
+                .unwrap_or(&v)
+                .trim()
+                .to_string()
+        })
+    });
+
     let cfg = crate::config::load(&app);
     let default_dir = if !cfg.video_dl_output_dir.trim().is_empty() {
         PathBuf::from(cfg.video_dl_output_dir.trim())
@@ -873,8 +892,11 @@ pub async fn video_dl_check_env(app: AppHandle) -> Result<VideoDlEnvStatus, Stri
         phantomjs_found: phantomjs_path.is_some(),
         phantomjs_path: phantomjs_path.map(|p| p.to_string_lossy().to_string()),
         phantomjs_version,
-        install_hint_windows: "winget install --id yt-dlp.yt-dlp -e --accept-package-agreements --accept-source-agreements\nwinget install --id Gyan.FFmpeg -e --accept-package-agreements --accept-source-agreements".to_string(),
-        install_hint_macos: "brew install yt-dlp ffmpeg".to_string(),
+        aria2c_found: aria2c_path.is_some(),
+        aria2c_path: aria2c_path.map(|p| p.to_string_lossy().to_string()),
+        aria2c_version,
+        install_hint_windows: "winget install --id yt-dlp.yt-dlp -e --accept-package-agreements --accept-source-agreements\nwinget install --id Gyan.FFmpeg -e --accept-package-agreements --accept-source-agreements\nwinget install --id aria2.aria2 -e --accept-package-agreements --accept-source-agreements".to_string(),
+        install_hint_macos: "brew install yt-dlp ffmpeg aria2".to_string(),
         default_output_dir,
     })
 }
@@ -890,6 +912,12 @@ pub async fn video_dl_install_tool(tool: String) -> Result<String, String> {
         }
         if tool_lower == "ffmpeg" || tool_lower == "all" {
             commands_to_run.push(("ffmpeg", vec!["install", "--id", "Gyan.FFmpeg", "-e", "--accept-package-agreements", "--accept-source-agreements"]));
+        }
+        // 06/12/2026 — 1.0.8.7: aria2c install — needed for torrent/magnet
+        // downloads (direct aria2c, no yt-dlp). Binary stays
+        // user-installed (GPLv2), same winget pattern as the others.
+        if tool_lower == "aria2c" || tool_lower == "all" {
+            commands_to_run.push(("aria2c", vec!["install", "--id", "aria2.aria2", "-e", "--accept-package-agreements", "--accept-source-agreements"]));
         }
         if commands_to_run.is_empty() {
             return Err(format!("Unknown tool requested: {}", tool));
@@ -919,6 +947,10 @@ pub async fn video_dl_install_tool(tool: String) -> Result<String, String> {
         }
         if tool_lower == "ffmpeg" || tool_lower == "all" {
             pkgs.push("ffmpeg");
+        }
+        // 06/12/2026 — 1.0.8.7: aria2c (torrent/magnet).
+        if tool_lower == "aria2c" || tool_lower == "all" {
+            pkgs.push("aria2");
         }
         if pkgs.is_empty() {
             return Err(format!("Unknown tool requested: {}", tool));
@@ -998,6 +1030,11 @@ pub fn classify_platform(url: &str) -> String {
         // download targets; previously they fell through to "other" and were
         // rejected as invalid URLs.
         "iqiyi".to_string()
+    } else if lower.starts_with("magnet:")
+        || lower.split(['?', '#']).next().unwrap_or("").ends_with(".torrent")
+    {
+        // 06/12/2026 — 1.0.8.7: torrent/magnet downloads (aria2c).
+        "torrent".to_string()
     } else {
         "other".to_string()
     }
@@ -1026,6 +1063,426 @@ pub fn is_valid_video_url(url: &str) -> bool {
         return false;
     }
     classify_platform(trimmed) != "other" || is_shortener_url(trimmed)
+}
+
+// ---------------------------------------------------------------------------
+// Torrent / Magnet downloads via aria2c (06/12/2026 — 1.0.8.7, Ken order
+// "Them torrent/magnet qua aria2c").
+// aria2c is GPLv2, so it is NEVER bundled: the app only calls the
+// user-installed binary found by find_aria2c() (WinGet/scoop/choco/PATH),
+// exactly like the existing aria2c use as yt-dlp's external downloader.
+// Ghost Downloader 3 was NOT integrated (GPL-3.0); only the torrent/magnet
+// idea was borrowed.
+// ---------------------------------------------------------------------------
+
+/// Torrent input kinds recognized by the downloader.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TorrentKind {
+    /// `magnet:?xt=urn:btih:<infohash>[&dn=...][&tr=...]`
+    Magnet,
+    /// Local `.torrent` file path or http(s) URL to a `.torrent` file.
+    TorrentFile,
+}
+
+/// Recognize torrent/magnet input on the RAW pasted text, before any yt-dlp
+/// step or URL cleaning. Returns None for ordinary video URLs and plain text.
+/// Magnet links must NOT go through `resolve_and_clean_video_url` (it extracts
+/// the first http(s) URL and would mangle the magnet query string), so this
+/// check runs first in `spawn_video_download_task`.
+pub fn classify_torrent_input(raw: &str) -> Option<TorrentKind> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("magnet:?") {
+        if let Some(idx) = lower.find("xt=urn:btih:") {
+            let rest = &lower[idx + "xt=urn:btih:".len()..];
+            let hash: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+            if !hash.is_empty() {
+                return Some(TorrentKind::Magnet);
+            }
+        }
+        return None;
+    }
+    // Strip query string / fragment before checking the extension so
+    // `https://example.com/x.torrent?token=abc` still matches.
+    let path_part = trimmed.split(['?', '#']).next().unwrap_or(trimmed);
+    if path_part.to_ascii_lowercase().ends_with(".torrent") {
+        // Accept an http(s) URL, or a local file that really exists. A bare
+        // word ending in .torrent with no scheme and no file is not a download.
+        if lower.starts_with("http://") || lower.starts_with("https://") {
+            return Some(TorrentKind::TorrentFile);
+        }
+        if Path::new(trimmed).is_file() {
+            return Some(TorrentKind::TorrentFile);
+        }
+    }
+    None
+}
+
+/// Display title for a torrent task: magnet `dn=` name, else short info-hash,
+/// else the `.torrent` file stem. Capped so task-list rows stay readable.
+pub fn torrent_display_name(source: &str) -> String {
+    let trimmed = source.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("magnet:?") {
+        if let Some((_, q)) = trimmed.split_once('?') {
+            for pair in q.split('&') {
+                if let Some((k, v)) = pair.split_once('=') {
+                    if k.eq_ignore_ascii_case("dn") {
+                        let name = percent_decode_str(v);
+                        let name = name.trim();
+                        if !name.is_empty() {
+                            return name.chars().take(80).collect();
+                        }
+                    }
+                }
+            }
+        }
+        // Fall back to a short info-hash: `magnet btih:<first 10 hex>`.
+        if let Some(idx) = lower.find("xt=urn:btih:") {
+            let hash = &trimmed[idx + "xt=urn:btih:".len()..];
+            let hash: String = hash.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+            if !hash.is_empty() {
+                let short: String = hash.chars().take(10).collect();
+                return format!("magnet btih:{short}");
+            }
+        }
+        return "magnet link".to_string();
+    }
+    let path_part = trimmed.split(['?', '#']).next().unwrap_or(trimmed);
+    let stem = Path::new(path_part)
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "torrent".to_string());
+    stem.chars().take(80).collect()
+}
+
+/// Parse an aria2c size token (`147MiB`, `2.3GiB`, `512KiB`, `123`) into bytes.
+/// aria2c prints binary units (KiB/MiB/GiB, 1024-based). Returns None on garbage.
+pub fn parse_aria2c_size(token: &str) -> Option<u64> {
+    let t = token.trim();
+    if t.is_empty() {
+        return None;
+    }
+    let (num_part, mult) = if let Some(n) = t.strip_suffix("TiB") {
+        (n, 1024u64.pow(4))
+    } else if let Some(n) = t.strip_suffix("GiB") {
+        (n, 1024u64.pow(3))
+    } else if let Some(n) = t.strip_suffix("MiB") {
+        (n, 1024u64.pow(2))
+    } else if let Some(n) = t.strip_suffix("KiB") {
+        (n, 1024u64)
+    } else if let Some(n) = t.strip_suffix('B') {
+        (n, 1u64)
+    } else {
+        (t, 1u64)
+    };
+    let value: f64 = num_part.trim().parse().ok()?;
+    if !value.is_finite() || value < 0.0 {
+        return None;
+    }
+    Some((value * mult as f64) as u64)
+}
+
+/// Read the next aria2c console segment from a byte stream, splitting on
+/// `\r` OR `\n`. aria2c's live status lines are `\r`-terminated (they
+/// overwrite the same terminal line), so a `\n`-only reader
+/// (read_lossy_line) sees NOTHING until the download ends — the UI would
+/// sit at 0% for the whole torrent and the diagnose tool would report
+/// zero lines. `pending` holds bytes not yet returned; on EOF the
+/// remainder is returned once, then None.
+/// 06/12/2026 — 1.0.8.9: the 1.0.8.8 E2E (120s, 0 lines) had TWO causes —
+/// the \r separator AND the wrong stream: aria2c 1.37.0 (mingw Windows
+/// build) writes its live `[#...]` status to STDOUT, not stderr (FG
+/// probe on the 24.04.4 torrent: 16,732 bytes on stdout with `[#...]`
+/// lines, 0 bytes on stderr). This reader is stream-agnostic; the
+/// CALLERS must point it at stdout for progress, stderr only for errors.
+fn read_aria2c_segment<R: std::io::Read>(
+    reader: &mut R,
+    pending: &mut Vec<u8>,
+) -> Option<String> {
+    loop {
+        if let Some(pos) = pending.iter().position(|&b| b == b'\r' || b == b'\n') {
+            let segment: Vec<u8> = pending.drain(..=pos).collect();
+            let text = String::from_utf8_lossy(&segment);
+            let text = text.trim_matches(|c| c == '\r' || c == '\n');
+            if text.is_empty() {
+                continue;
+            }
+            return Some(text.to_string());
+        }
+        let mut chunk = [0u8; 4096];
+        match reader.read(&mut chunk) {
+            Ok(0) => {
+                if pending.is_empty() {
+                    return None;
+                }
+                // Own the text BEFORE clearing: the Cow borrows `pending`,
+                // so clearing first would be a borrow error (E0502).
+                let text = String::from_utf8_lossy(pending)
+                    .trim_matches(|c| c == '\r' || c == '\n')
+                    .to_string();
+                pending.clear();
+                if text.is_empty() {
+                    return None;
+                }
+                return Some(text);
+            }
+            Ok(n) => pending.extend_from_slice(&chunk[..n]),
+            Err(_) => return None,
+        }
+    }
+}
+
+/// Parse one aria2c console status line:
+/// `[#b2bf9c 147MiB/154MiB(95%) CN:13 DL:7.2MiB ETA:1s]`
+/// Returns (percent, speed, eta, downloaded_bytes, total_bytes).
+/// Pure helper — unit-testable.
+/// 06/12/2026 — 1.0.8.7: extracted from the yt-dlp stdout loop so the
+/// direct-aria2c torrent task reuses the exact same parsing.
+pub fn parse_aria2c_progress_line(line: &str) -> Option<(f64, String, String, u64, u64)> {
+    let trimmed = line.trim();
+    if !(trimmed.starts_with("[#") && trimmed.contains("%)") && trimmed.contains("DL:")) {
+        return None;
+    }
+    let pct = trimmed
+        .split("%)")
+        .next()
+        .and_then(|left| left.rsplit('(').next())
+        .and_then(|n| n.trim().parse::<f64>().ok())
+        .unwrap_or(0.0);
+    let dl_speed = trimmed
+        .split("DL:")
+        .nth(1)
+        .and_then(|s| s.split_whitespace().next())
+        .map(|s| format!("{s}/s"))
+        .unwrap_or_else(|| "0 KiB/s".to_string());
+    let eta = trimmed
+        .split("ETA:")
+        .nth(1)
+        .and_then(|s| s.split(|c: char| c.is_whitespace() || c == ']').next())
+        .unwrap_or("--:--")
+        .to_string();
+    // Size token is the 2nd whitespace field: `147MiB/154MiB(95%)`.
+    let (downloaded, total) = trimmed
+        .split_whitespace()
+        .nth(1)
+        .and_then(|tok| {
+            let (down, tot) = tok.split_once('/')?;
+            let tot = tot.split('(').next().unwrap_or(tot);
+            Some((
+                parse_aria2c_size(down).unwrap_or(0),
+                parse_aria2c_size(tot).unwrap_or(0),
+            ))
+        })
+        .unwrap_or((0, 0));
+    Some((pct, dl_speed, eta, downloaded, total))
+}
+
+/// Build the aria2c command line for a torrent/magnet download.
+/// Pure helper — unit-testable. The download goes into `stage_dir`; the
+/// caller moves finished files to the real target dir (same staging pattern
+/// as the yt-dlp path, so pause/resume and MAX_PATH staging stay uniform).
+/// 06/12/2026 — 1.0.8.7:
+/// - `--seed-time=0`: stop seeding as soon as the download completes
+///   (Pizza Converter is a downloader, not a seeder).
+/// - `--summary-interval=1`: status lines every second so the UI progress
+///   (same `[#...]` parser as the yt-dlp path) stays live.
+/// - `--file-allocation=none`: no slow pre-allocation on Windows.
+/// - `--bt-max-peers=55`: aria2c default, stated explicitly.
+/// - `--allow-overwrite=true`: a re-run over finished files resumes from
+///   the `.aria2` control files instead of failing "file already exists".
+/// - `--disable-ipv6`: PROVEN NECESSARY 06/12/2026 on this PC — it has no
+///   IPv6 default route, and aria2c tries IPv6 first for a dual-stack host
+///   (releases.ubuntu.com) and aborts with "A socket operation was
+///   attempted to an unreachable network" instead of falling back to
+///   IPv4. With this flag the same Ubuntu torrent resolves metadata and
+///   downloads. Public torrent swarms are overwhelmingly IPv4, so the
+///   loss on IPv6-capable machines is negligible.
+/// Default public trackers appended to a bare magnet link (one with no
+/// `tr=` param). 06/12/2026 — 1.0.8.11: a bare magnet has NO way to find
+/// peers except DHT, and DHT on this PC never bootstraps on its own (120s
+/// of "0 dht messages" in the E2E log) — the Ubuntu E2E magnet sat at
+/// [MEMORY][METADATA] for 120s with 0 bytes even though the tracker
+/// answered and a peer connected (that single peer does not support
+/// ut_metadata, reserved=0000000000000000, so metadata could only come
+/// from DHT or another peer). Appending trackers gives the magnet a
+/// second metadata path; magnets that already carry `tr=` are untouched.
+pub const DEFAULT_MAGNET_TRACKERS: &[&str] = &[
+    "udp://tracker.opentrackr.org:1337/announce",
+    "https://tracker.opentrackr.org:1337/announce",
+    "udp://open.stealth.si:80/announce",
+];
+
+/// Append `DEFAULT_MAGNET_TRACKERS` to a magnet link that carries no
+/// tracker of its own. Non-magnet inputs and magnets that already have
+/// at least one `tr=` param pass through unchanged. Pure helper —
+/// unit-testable.
+pub fn magnet_with_default_trackers(source: &str) -> String {
+    let trimmed = source.trim();
+    if !trimmed.to_ascii_lowercase().starts_with("magnet:?") {
+        return trimmed.to_string();
+    }
+    if let Some((_, q)) = trimmed.split_once('?') {
+        for pair in q.split('&') {
+            if let Some((k, _)) = pair.split_once('=') {
+                if k.eq_ignore_ascii_case("tr") {
+                    return trimmed.to_string();
+                }
+            }
+        }
+    }
+    let mut out = trimmed.to_string();
+    for tr in DEFAULT_MAGNET_TRACKERS {
+        out.push_str("&tr=");
+        out.push_str(tr);
+    }
+    out
+}
+
+pub fn build_aria2c_torrent_args(source: &str, stage_dir: &Path) -> Vec<String> {
+    // Bare magnets get default trackers (see magnet_with_default_trackers);
+    // .torrent URLs/files pass through unchanged.
+    let effective_source = magnet_with_default_trackers(source);
+    vec![
+        format!("--dir={}", stage_dir.to_string_lossy()),
+        "--summary-interval=1".to_string(),
+        "--seed-time=0".to_string(),
+        "--file-allocation=none".to_string(),
+        "--bt-max-peers=55".to_string(),
+        "--allow-overwrite=true".to_string(),
+        // 06/12/2026 — 1.0.8.7: see the doc comment above (no IPv6 route
+        // on this PC; aria2c aborts instead of falling back to IPv4).
+        "--disable-ipv6".to_string(),
+        // 06/12/2026 — 1.0.8.11: without an explicit entry point aria2c
+        // never bootstraps DHT on this PC (E2E log: 0 DHT messages in
+        // 120s), so magnet metadata resolution has no peer source at all.
+        // With it, the bootstrap ping/pong completes in <1s (UDP works;
+        // RTT 15ms to router.bittorrent.com:6881).
+        "--dht-entry-point=router.bittorrent.com:6881".to_string(),
+        effective_source,
+    ]
+}
+
+/// Last non-empty lines of aria2c stderr, joined and truncated — the detail
+/// appended to user-facing torrent errors so the log stays debuggable.
+fn aria2c_stderr_tail(stderr_text: &str, max_lines: usize, max_chars: usize) -> String {
+    let lines: Vec<&str> = stderr_text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    let tail: Vec<&str> = lines.iter().rev().take(max_lines).rev().cloned().collect();
+    let joined = tail.join(" | ");
+    if joined.len() > max_chars {
+        format!("{}...", &joined[..max_chars])
+    } else {
+        joined
+    }
+}
+
+/// Classify a direct-aria2c (torrent/magnet) failure into (category, message).
+/// 06/12/2026 — 1.0.8.7. Messages name the cause plainly; the raw aria2c
+/// stderr tail is appended (truncated) so the log stays debuggable.
+pub fn classify_aria2c_error(stderr_text: &str, return_code: i32) -> (String, String) {
+    let lower = stderr_text.to_lowercase();
+    let tail = aria2c_stderr_tail(stderr_text, 3, 500);
+    if lower.contains("no such file or directory") {
+        (
+            "TorrentNotFound".to_string(),
+            "The .torrent file was not found. Check the file path or the link and try again.".to_string(),
+        )
+    } else if lower.contains("unrecognized uri")
+        || lower.contains("unsupported uri")
+        || lower.contains("unknown uri")
+        || lower.contains("invalid uri")
+    {
+        (
+            "InvalidTorrent".to_string(),
+            "aria2c did not recognize this magnet link or .torrent file. Check the link and try again.".to_string(),
+        )
+    } else if lower.contains("timed out")
+        || lower.contains("timeout")
+        || lower.contains("connection timed out")
+    {
+        (
+            "NetworkTimeout".to_string(),
+            format!("aria2c timed out waiting for peers/trackers. The torrent may have no seeders right now — try again later. {tail}"),
+        )
+    } else if lower.contains("name resolution")
+        || lower.contains("getaddrinfo failed")
+        || lower.contains("temporary failure in name resolution")
+    {
+        (
+            "NetworkError".to_string(),
+            "Network connection failed or DNS lookup was unsuccessful. Check your internet connection.".to_string(),
+        )
+    } else if lower.contains("permission denied") || lower.contains("cannot open") {
+        (
+            "WriteError".to_string(),
+            format!("aria2c could not write to the download folder (permission denied). Pick another destination folder. {tail}"),
+        )
+    } else {
+        let detail = if tail.is_empty() {
+            format!("aria2c exited with code {return_code} (no error detail).")
+        } else {
+            format!("aria2c exited with code {return_code}: {tail}")
+        };
+        ("DownloadFailed".to_string(), detail)
+    }
+}
+
+/// Recursively collect finished download files under `dir`, skipping
+/// aria2c/yt-dlp control + partial files (`.aria2`, `.part`, `.ytdl`, `.temp`).
+/// 06/12/2026 — 1.0.8.7: torrents keep their internal folder layout, so
+/// the walk is recursive (the yt-dlp path only looks one level deep).
+pub fn collect_finished_files(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    collect_finished_files_into(dir, &mut out);
+    out
+}
+
+fn collect_finished_files_into(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_finished_files_into(&path, out);
+        } else if path.is_file() {
+            let n = path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if n.ends_with(".aria2") || n.ends_with(".part") || n.ends_with(".ytdl") || n.ends_with(".temp") {
+                continue;
+            }
+            out.push(path);
+        }
+    }
+}
+
+/// Append one line to the same convert.log the convert flow writes
+/// (`%APPDATA%\NeelFlow.PizzaConverter\convert.log`, `[unix_ts] ...`).
+/// Local mirror of `convert_cmd::append_convert_log` (private there) so the
+/// downloader can log the exact aria2c command and the finished file list.
+fn append_dl_log(app: &AppHandle, line: &str) {
+    let Some(dir) = app.path().app_data_dir().ok() else {
+        return;
+    };
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("convert.log");
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(f, "[{ts}] {line}");
+    }
 }
 
 /// Extract the first `http://` or `https://` URL from arbitrary text (e.g. mobile share captions).
@@ -1759,6 +2216,222 @@ pub fn diagnose_iqiyi_blocking(album_url: &str) -> String {
     report["episodes"] = serde_json::json!(episodes);
     report["ok"] = serde_json::json!(probed > 0 && seen_free);
     report.to_string()
+}
+
+/// Headless torrent/magnet self-test for the `--pizza-diagnose-torrent` flag
+/// (06/12/2026 — 1.0.8.7). Runs the REAL torrent code path — find_aria2c,
+/// build_aria2c_torrent_args, parse_aria2c_progress_line — against `source`
+/// for at most `max_secs` seconds, then kills aria2c and reports.
+/// Returns a JSON Value (main.rs writes it to %TEMP%\pizza-diagnose-torrent.json).
+/// The stage dir is KEPT so the (partial) download can be inspected; the
+/// caller decides when to delete it. `ok` is true when aria2c resolved the
+/// torrent metadata and made measurable progress (percent > 0 or bytes > 0).
+pub fn diagnose_torrent_blocking(source: &str, max_secs: u64) -> serde_json::Value {
+    let kind = classify_torrent_input(source);
+    let mut report = serde_json::json!({
+        "ok": false,
+        "source": source,
+        "kind": match kind {
+            Some(TorrentKind::Magnet) => "magnet",
+            Some(TorrentKind::TorrentFile) => "torrent",
+            None => "not-torrent",
+        },
+        "display_name": torrent_display_name(source),
+        "aria2c": null,
+        "args": [],
+        "max_percent": 0.0,
+        "bytes_downloaded": 0u64,
+        "total_bytes": 0u64,
+        "files": [],
+        "exit_code": null,
+        "stage_dir": null,
+        "error": null,
+    });
+    let Some(kind) = kind else {
+        report["error"] = serde_json::json!("Input is not a magnet link or .torrent file/URL");
+        return report;
+    };
+    let _ = kind;
+    let Some(aria2c) = find_aria2c() else {
+        report["error"] = serde_json::json!("aria2c not found (winget install --id aria2.aria2 -e)");
+        return report;
+    };
+    report["aria2c"] = serde_json::json!(aria2c.to_string_lossy().to_string());
+
+    let stage_dir = std::env::temp_dir()
+        .join("pz_dl")
+        .join(format!("diag-torrent-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&stage_dir);
+    report["stage_dir"] = serde_json::json!(stage_dir.to_string_lossy().to_string());
+
+    let mut args = build_aria2c_torrent_args(source, &stage_dir);
+    // 06/12/2026 — 1.0.8.8: aria2c --log captures tracker/peer messages.
+    // The E2E showed 0 ISO bytes in 120s with no stderr at all — the log
+    // is the only way to see WHY no peer sends data (it revealed the
+    // tracker refusing the old 24.04.3 torrent). Note the log does NOT
+    // contain the [#...] progress lines (grep: 0) — progress is only on
+    // the stdout pipe. Diagnose-only; the real task parses the same
+    // stdout pipe instead.
+    let log_path = std::env::temp_dir().join("pizza-diagnose-torrent.log");
+    let _ = std::fs::remove_file(&log_path);
+    args.push(format!("--log={}", log_path.to_string_lossy()));
+    report["aria2c_log"] = serde_json::json!(log_path.to_string_lossy().to_string());
+    report["args"] = serde_json::json!(args);
+
+    let mut cmd = create_command(&aria2c);
+    cmd.args(&args);
+    cmd.stdout(std::process::Stdio::piped());
+    cmd.stderr(std::process::Stdio::piped());
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            report["error"] = serde_json::json!(format!("Failed to spawn aria2c: {e}"));
+            return report;
+        }
+    };
+
+    // 06/12/2026 — 1.0.8.9: progress comes from STDOUT (aria2c 1.37.0
+    // mingw writes its live [#...] status there; stderr stayed 0 bytes
+    // in both E2E runs). stderr is drained on its own thread only for
+    // error diagnostics (bad URI etc. do go to stderr).
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let (tx_out, rx_out) = std::sync::mpsc::channel::<String>();
+    let (tx_err, rx_err) = std::sync::mpsc::channel::<String>();
+    let stdout_reader = std::thread::spawn(move || {
+        if let Some(mut pipe) = stdout {
+            let mut pending: Vec<u8> = Vec::with_capacity(4096);
+            while let Some(line) = read_aria2c_segment(&mut pipe, &mut pending) {
+                if tx_out.send(line).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    let stderr_reader = std::thread::spawn(move || {
+        if let Some(mut pipe) = stderr {
+            let mut pending: Vec<u8> = Vec::with_capacity(4096);
+            while let Some(line) = read_aria2c_segment(&mut pipe, &mut pending) {
+                if tx_err.send(line).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(max_secs.max(1));
+    let mut stdout_text = String::new();
+    let mut stderr_text = String::new();
+    let mut max_percent: f64 = 0.0;
+    let mut bytes_downloaded: u64 = 0;
+    let mut total_bytes: u64 = 0;
+    loop {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        match rx_out.recv_timeout(remaining.min(std::time::Duration::from_millis(500))) {
+            Ok(line) => {
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                stdout_text.push_str(trimmed);
+                stdout_text.push('\n');
+                if let Some((pct, _, _, dl, tot)) = parse_aria2c_progress_line(trimmed) {
+                    if pct > max_percent {
+                        max_percent = pct;
+                    }
+                    bytes_downloaded = dl;
+                    total_bytes = tot;
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+        // Drain stderr (diagnostics) without blocking the progress loop.
+        loop {
+            match rx_err.try_recv() {
+                Ok(line) => {
+                    let trimmed = line.trim();
+                    if !trimmed.is_empty() {
+                        stderr_text.push_str(trimmed);
+                        stderr_text.push('\n');
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
+            }
+        }
+    }
+    // Deadline reached or aria2c's stdout closed: stop the process.
+    let _ = child.kill();
+    let status = child.wait();
+    let _ = stdout_reader.join();
+    let _ = stderr_reader.join();
+    // The stderr reader may still hold lines sent just before the kill;
+    // drain whatever is left so error classification sees them.
+    while let Ok(line) = rx_err.try_recv() {
+        let trimmed = line.trim();
+        if !trimmed.is_empty() {
+            stderr_text.push_str(trimmed);
+            stderr_text.push('\n');
+        }
+    }
+
+    report["max_percent"] = serde_json::json!(max_percent);
+    report["bytes_downloaded"] = serde_json::json!(bytes_downloaded);
+    report["total_bytes"] = serde_json::json!(total_bytes);
+    let exit_code_i32 = match status {
+        Ok(s) => s.code().unwrap_or(-1),
+        Err(_) => -1,
+    };
+    report["exit_code"] = serde_json::json!(exit_code_i32);
+    // 06/12/2026: keep the raw stderr tail in the report — the first
+    // diagnose run came back with an empty stderr ("no error detail")
+    // while a foreground run of the same command showed the real
+    // "unreachable network" error, so the capture itself needs evidence.
+    // Progress lives on stdout (see 1.0.8.9 note above), so report its
+    // line count + tail separately.
+    let stdout_lines: Vec<&str> = stdout_text.lines().collect();
+    report["stdout_lines"] = serde_json::json!(stdout_lines.len());
+    report["stdout_tail"] = serde_json::json!(aria2c_stderr_tail(&stdout_text, 3, 1000));
+    let stderr_lines: Vec<&str> = stderr_text.lines().collect();
+    report["stderr_lines"] = serde_json::json!(stderr_lines.len());
+    report["stderr_tail"] = serde_json::json!(aria2c_stderr_tail(&stderr_text, 5, 1000));
+    let files = collect_finished_files(&stage_dir);
+    report["files"] = serde_json::json!(files
+        .iter()
+        .map(|p| p.to_string_lossy().to_string())
+        .collect::<Vec<_>>());
+    // Last lines of the aria2c log (tracker/peer diagnostics).
+    if let Ok(log_text) = std::fs::read_to_string(&log_path) {
+        let tail: Vec<&str> = log_text.lines().rev().take(15).collect();
+        let tail: Vec<&str> = tail.into_iter().rev().collect();
+        report["log_tail"] = serde_json::json!(tail.join("\n"));
+    }
+    // Progress > 0 proves aria2c resolved the metadata and the swarm
+    // serves data; files alone (0-byte placeholders) do not count.
+    let ok = max_percent > 0.0 || bytes_downloaded > 0;
+    report["ok"] = serde_json::json!(ok);
+    if !ok {
+        // 06/12/2026 — 1.0.8.11: a magnet stuck at [MEMORY][METADATA] has
+        // a specific, common cause — no peer would hand over the torrent
+        // metadata (DHT found no peers / tracker peers do not support
+        // ut_metadata). Say so plainly instead of the generic
+        // "aria2c exited with code 1 (no error detail)".
+        let stuck_at_metadata =
+            matches!(kind, TorrentKind::Magnet) && stdout_text.contains("[MEMORY][METADATA]");
+        if stuck_at_metadata {
+            report["error"] = serde_json::json!(
+                "Could not fetch the torrent metadata from any peer (DHT found no peers and the tracker peers do not support metadata exchange). The magnet link itself is fine — try the .torrent file link instead, or try again later when more peers are online."
+            );
+        } else {
+            let (_, msg) = classify_aria2c_error(&stderr_text, exit_code_i32);
+            report["error"] = serde_json::json!(msg);
+        }
+    }
+    report
 }
 
 /// Normalize YouTube channel URLs so that the entire `/videos` catalogue is extracted
@@ -2568,6 +3241,503 @@ pub async fn resume_video_download(
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// Torrent / Magnet download task (06/12/2026 — 1.0.8.7)
+// ---------------------------------------------------------------------------
+
+/// Record a cancelled torrent task in history and emit the error event.
+/// Same shape as the video path's inline cancelled blocks.
+fn record_torrent_cancelled(app: &AppHandle, task_id: &str, url: &str, title: &str) {
+    crate::task_queue::remove_task(app, task_id);
+    if let Some(hist_path) = history_file_path(app) {
+        let cancelled_item = DownloadHistoryItem {
+            id: task_id.to_string(),
+            title: title.to_string(),
+            url: url.to_string(),
+            platform: "torrent".to_string(),
+            format: "torrent".to_string(),
+            file_path: String::new(),
+            file_size_bytes: 0,
+            thumbnail_url: extract_thumbnail_url(url),
+            status: "cancelled".to_string(),
+            downloaded_at: current_iso_timestamp(),
+            error_message: Some("Download was cancelled by the user.".to_string()),
+            file_size_display: Some("0 B".to_string()),
+            duration_seconds: None,
+            channel_name: None,
+        };
+        let _ = add_history_item_to_path(&hist_path, cancelled_item);
+    }
+    unregister_cancelled_task(task_id);
+    let _ = app.emit("video-download-error", serde_json::json!({
+        "task_id": task_id,
+        "error": "Download was cancelled by the user."
+    }));
+}
+
+/// Download a torrent/magnet via aria2c directly (no yt-dlp). Mirrors the
+/// structure of `spawn_video_download_task` — same task queue, same stage
+/// dir, same progress/history/cancel/pause plumbing — so the UI treats a
+/// torrent exactly like any other download. V1 downloads ALL files in the
+/// torrent (no per-file picker); the finished file list is logged and
+/// returned in the `video-download-complete` event.
+async fn spawn_torrent_download_task(
+    app: AppHandle,
+    request: VideoDownloadRequest,
+    existing_task_id: Option<String>,
+    existing_stage_id: Option<String>,
+    kind: TorrentKind,
+) -> Result<String, String> {
+    let raw_source = request.url.trim().to_string();
+    // 06/12/2026 — 1.0.8.7: torrents bypass yt-dlp entirely; aria2c is
+    // the only engine. It is NOT bundled (GPLv2) — same external-program
+    // rule as the existing find_aria2c() resolve (WinGet/scoop/choco/PATH).
+    let aria2c_bin = find_aria2c().ok_or_else(|| {
+        "aria2c was not found. Torrent & magnet downloads need aria2c — install it with: winget install --id aria2.aria2 -e (or Settings > Video Downloader > Install aria2c).".to_string()
+    })?;
+
+    let mut cfg = crate::config::load(&app);
+    let target_dir = match request.target_dir.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(custom_dir) => {
+            if cfg.video_dl_output_dir != custom_dir {
+                cfg.video_dl_output_dir = custom_dir.to_string();
+                let _ = crate::config::save(&app, &cfg);
+            }
+            PathBuf::from(custom_dir)
+        }
+        None if !cfg.video_dl_output_dir.trim().is_empty() => {
+            PathBuf::from(cfg.video_dl_output_dir.trim())
+        }
+        None => default_download_dir(),
+    };
+
+    let _ = std::fs::create_dir_all(&target_dir);
+
+    let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
+    let task_id = existing_task_id.unwrap_or_else(|| format!("dl_{now_ms}"));
+    unregister_cancelled_task(&task_id);
+    unregister_paused_task(&task_id);
+
+    // Same isolated per-task staging folder as the video path
+    // (`pz_dl/<short_id>`) so resume works off the `.aria2` control
+    // files and Windows MAX_PATH budget stays maximal.
+    let short_stage_id = existing_stage_id.unwrap_or_else(|| format!("{:x}", now_ms));
+    let stage_dir = std::env::temp_dir()
+        .join("pz_dl")
+        .join(&short_stage_id);
+    let _ = std::fs::create_dir_all(&stage_dir);
+
+    let display_name = torrent_display_name(&raw_source);
+    let kind_label = match kind {
+        TorrentKind::Magnet => "magnet",
+        TorrentKind::TorrentFile => "torrent",
+    };
+
+    crate::task_queue::upsert_task(&app, crate::task_queue::PersistedTask {
+        task_id: task_id.clone(),
+        kind: "video_dl".to_string(),
+        status: "running".to_string(),
+        title: display_name.clone(),
+        target: "torrent".to_string(),
+        url: raw_source.clone(),
+        target_dir: Some(target_dir.to_string_lossy().to_string()),
+        channel_limit: None,
+        embed_subtitles: false,
+        custom_filename: None,
+        stage_id: Some(short_stage_id.clone()),
+        inputs: Vec::new(),
+        percent: 0.0,
+        speed: "0 KiB/s".to_string(),
+        eta: "--:--".to_string(),
+        stage: "downloading".to_string(),
+        updated_at: current_iso_timestamp(),
+    });
+
+    let cli_args = build_aria2c_torrent_args(&raw_source, &stage_dir);
+    // Log the exact command so a failed torrent can be re-run by hand from
+    // the log line (same reason the PhantomJS resolve is logged).
+    append_dl_log(
+        &app,
+        &format!(
+            "TORRENT kind={kind_label} aria2c=\"{}\" args={cli_args:?} stage=\"{}\"",
+            aria2c_bin.to_string_lossy(),
+            stage_dir.to_string_lossy()
+        ),
+    );
+
+    let app_clone = app.clone();
+    let task_id_clone = task_id.clone();
+    let source_clone = raw_source.clone();
+    let display_clone = display_name.clone();
+    let target_dir_buf = target_dir.clone();
+    let stage_dir_buf = stage_dir.clone();
+
+    std::thread::spawn(move || {
+        struct StageDirGuard {
+            dir: PathBuf,
+            task_id: String,
+        }
+        impl Drop for StageDirGuard {
+            fn drop(&mut self) {
+                // Keep partial `.aria2` control files when paused so Resume
+                // continues at exact byte offset!
+                if !is_task_paused(&self.task_id) {
+                    let _ = std::fs::remove_dir_all(&self.dir);
+                }
+            }
+        }
+        let _stage_guard = StageDirGuard {
+            dir: stage_dir_buf.clone(),
+            task_id: task_id_clone.clone(),
+        };
+
+        // Move one finished file from the stage dir to the target dir,
+        // preserving the torrent's internal folder layout.
+        let move_staged_to_target = |staged_file: &Path| -> Result<PathBuf, String> {
+            let rel = staged_file
+                .strip_prefix(&stage_dir_buf)
+                .ok()
+                .map(PathBuf::from)
+                .or_else(|| staged_file.file_name().map(PathBuf::from))
+                .ok_or_else(|| "Invalid staged file path".to_string())?;
+            let dest = target_dir_buf.join(rel);
+            if let Some(parent) = dest.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            if std::fs::rename(staged_file, &dest).is_err() {
+                std::fs::copy(staged_file, &dest).map_err(|e| e.to_string())?;
+                let _ = std::fs::remove_file(staged_file);
+            }
+            Ok(dest)
+        };
+
+        // Pre-spawn cancellation check
+        if is_task_paused(&task_id_clone) {
+            crate::task_queue::set_task_status(&app_clone, &task_id_clone, "paused");
+            let _ = app_clone.emit("video-download-paused", serde_json::json!({
+                "task_id": task_id_clone
+            }));
+            return;
+        }
+        if is_task_cancelled(&task_id_clone) {
+            record_torrent_cancelled(&app_clone, &task_id_clone, &source_clone, &display_clone);
+            return;
+        }
+
+        let mut cmd = create_command(&aria2c_bin);
+        cmd.args(&cli_args);
+        cmd.stdout(std::process::Stdio::piped());
+        cmd.stderr(std::process::Stdio::piped());
+
+        let mut child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(e) => {
+                let err_msg = format!("Failed to spawn aria2c: {e}");
+                let _ = app_clone.emit("video-download-error", serde_json::json!({
+                    "task_id": task_id_clone,
+                    "error": err_msg
+                }));
+                return;
+            }
+        };
+
+        let pid = child.id();
+        register_task_pid(&task_id_clone, pid);
+
+        // Immediate post-spawn cancellation check
+        if is_task_paused(&task_id_clone) {
+            crate::task_queue::set_task_status(&app_clone, &task_id_clone, "paused");
+            let _ = app_clone.emit("video-download-paused", serde_json::json!({
+                "task_id": task_id_clone
+            }));
+            return;
+        }
+        if is_task_cancelled(&task_id_clone) {
+            kill_process_tree(pid);
+            let _ = child.kill();
+            let _ = child.wait();
+            unregister_task_pid(&task_id_clone);
+            record_torrent_cancelled(&app_clone, &task_id_clone, &source_clone, &display_clone);
+            return;
+        }
+
+        let started_at_iso = current_iso_timestamp();
+        let mut final_title = display_clone.clone();
+        let thumb_url = extract_thumbnail_url(&source_clone);
+
+        upsert_active_download_snapshot(ActiveDownloadSnapshot {
+            task_id: task_id_clone.clone(),
+            url: source_clone.clone(),
+            title: final_title.clone(),
+            format: "torrent".to_string(),
+            percent: 0.0,
+            speed: "0 KiB/s".to_string(),
+            eta: "--:--".to_string(),
+            stage: "initializing".to_string(),
+            started_at: started_at_iso.clone(),
+        });
+
+        let last_persisted_pct = std::cell::Cell::new(-5.0_f64);
+        let emit_dl_progress = |pct: f64, speed: &str, eta: &str, dl_bytes: u64, tot_bytes: u64, title: &str, stage: &str, status_s: &str| {
+            upsert_active_download_snapshot(ActiveDownloadSnapshot {
+                task_id: task_id_clone.clone(),
+                url: source_clone.clone(),
+                title: title.to_string(),
+                format: "torrent".to_string(),
+                percent: pct,
+                speed: speed.to_string(),
+                eta: eta.to_string(),
+                stage: stage.to_string(),
+                started_at: started_at_iso.clone(),
+            });
+            if (pct - last_persisted_pct.get()).abs() >= 2.0 || pct >= 98.0 {
+                last_persisted_pct.set(pct);
+                crate::task_queue::update_task_progress(&app_clone, &task_id_clone, title, pct, speed, eta, stage);
+            }
+            let _ = app_clone.emit("video-download-progress", VideoDownloadProgressEvent {
+                task_id: task_id_clone.clone(),
+                url: source_clone.clone(),
+                status: status_s.to_string(),
+                percent: pct,
+                speed: speed.to_string(),
+                eta: eta.to_string(),
+                downloaded_bytes: dl_bytes,
+                total_bytes: tot_bytes,
+                title: title.to_string(),
+                stage: stage.to_string(),
+            });
+        };
+
+        if let Some(hist_path) = history_file_path(&app_clone) {
+            let initial_item = DownloadHistoryItem {
+                id: task_id_clone.clone(),
+                title: final_title.clone(),
+                url: source_clone.clone(),
+                platform: "torrent".to_string(),
+                format: "torrent".to_string(),
+                file_path: String::new(),
+                file_size_bytes: 0,
+                thumbnail_url: thumb_url.clone(),
+                status: "downloading".to_string(),
+                downloaded_at: current_iso_timestamp(),
+                error_message: None,
+                file_size_display: Some("0 B".to_string()),
+                duration_seconds: None,
+                channel_name: None,
+            };
+            let _ = add_history_item_to_path(&hist_path, initial_item);
+        }
+
+        // 06/12/2026 — 1.0.8.9: aria2c 1.37.0 (mingw Windows build) writes
+        // its live [#...] progress to STDOUT, not stderr — FG probe on the
+        // Ubuntu 24.04.4 torrent: 16,732 bytes on stdout with [#...] lines,
+        // 0 bytes on stderr in 40s of downloading. Errors (bad URI etc.)
+        // DO go to stderr. So: progress is parsed from the stdout channel,
+        // stderr is drained on its own thread only for error diagnostics.
+        // (1.0.8.7/1.0.8.8 parsed stderr and the UI sat at 0% forever.)
+        let stdout = child.stdout.take();
+        let stderr = child.stderr.take();
+        let (tx_out, rx_out) = std::sync::mpsc::channel::<String>();
+        let (tx_err, rx_err) = std::sync::mpsc::channel::<String>();
+        let stdout_handle = std::thread::spawn(move || {
+            if let Some(mut pipe) = stdout {
+                let mut pending: Vec<u8> = Vec::with_capacity(4096);
+                while let Some(line) = read_aria2c_segment(&mut pipe, &mut pending) {
+                    if tx_out.send(line).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+        let stderr_handle = std::thread::spawn(move || {
+            if let Some(mut pipe) = stderr {
+                let mut pending: Vec<u8> = Vec::with_capacity(4096);
+                while let Some(line) = read_aria2c_segment(&mut pipe, &mut pending) {
+                    if tx_err.send(line).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+
+        let mut stderr_output = String::new();
+        let mut out_open = true;
+        let mut err_open = true;
+        while out_open || err_open {
+            if is_task_cancelled(&task_id_clone) || is_task_paused(&task_id_clone) {
+                kill_process_tree(pid);
+                let _ = child.kill();
+                break;
+            }
+            // Drain stdout (progress) with a short timeout so cancel/pause
+            // is still checked regularly even while aria2c is quiet.
+            match rx_out.recv_timeout(std::time::Duration::from_millis(200)) {
+                Ok(line) => {
+                    let trimmed = line.trim();
+                    if !trimmed.is_empty() {
+                        if let Some((pct, dl_speed, eta, dl_bytes, tot_bytes)) =
+                            parse_aria2c_progress_line(trimmed)
+                        {
+                            emit_dl_progress(pct, &dl_speed, &eta, dl_bytes, tot_bytes, &final_title, "downloading", "downloading");
+                        }
+                    }
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => out_open = false,
+            }
+            // Drain stderr (errors/diagnostics) without blocking.
+            loop {
+                match rx_err.try_recv() {
+                    Ok(line) => {
+                        let trimmed = line.trim();
+                        if !trimmed.is_empty() {
+                            stderr_output.push_str(trimmed);
+                            stderr_output.push('\n');
+                        }
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        err_open = false;
+                        break;
+                    }
+                }
+            }
+        }
+        let _ = stdout_handle.join();
+        let _ = stderr_handle.join();
+
+        let status = child.wait();
+        unregister_task_pid(&task_id_clone);
+
+        if is_task_paused(&task_id_clone) {
+            crate::task_queue::set_task_status(&app_clone, &task_id_clone, "paused");
+            let _ = app_clone.emit("video-download-paused", serde_json::json!({
+                "task_id": task_id_clone
+            }));
+            return;
+        }
+
+        if is_task_cancelled(&task_id_clone) {
+            record_torrent_cancelled(&app_clone, &task_id_clone, &source_clone, &final_title);
+            return;
+        }
+
+        let exit_code = status.map(|s| s.code().unwrap_or(0)).unwrap_or(-1);
+
+        // Collect finished files recursively (torrents keep their internal
+        // folder layout). Control/partial files mean "not done" and stay out.
+        let finished = collect_finished_files(&stage_dir_buf);
+        let mut moved: Vec<PathBuf> = Vec::new();
+        for f in &finished {
+            if let Ok(dest) = move_staged_to_target(f) {
+                moved.push(dest);
+            }
+        }
+
+        // Primary file = largest (single-file torrents: the only file).
+        let mut primary: Option<PathBuf> = None;
+        let mut primary_size: u64 = 0;
+        for p in &moved {
+            let s = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+            if primary.is_none() || s > primary_size {
+                primary_size = s;
+                primary = Some(p.clone());
+            }
+        }
+
+        let is_success = exit_code == 0 && !moved.is_empty() && primary.is_some();
+        if is_success {
+            let primary_path = primary.unwrap();
+            let final_file_path = primary_path.to_string_lossy().to_string();
+            if let Some(name) = primary_path.file_stem() {
+                final_title = name.to_string_lossy().to_string();
+            }
+            let file_names: Vec<String> = moved
+                .iter()
+                .map(|p| {
+                    p.strip_prefix(&target_dir_buf)
+                        .unwrap_or(p)
+                        .to_string_lossy()
+                        .to_string()
+                })
+                .collect();
+            append_dl_log(
+                &app_clone,
+                &format!(
+                    "TORRENT DONE input={source_clone:?} files={} primary={final_file_path:?} list={file_names:?}",
+                    moved.len()
+                ),
+            );
+
+            let completed_item = DownloadHistoryItem {
+                id: task_id_clone.clone(),
+                title: final_title.clone(),
+                url: source_clone.clone(),
+                platform: "torrent".to_string(),
+                format: "torrent".to_string(),
+                file_path: final_file_path.clone(),
+                file_size_bytes: primary_size,
+                thumbnail_url: thumb_url,
+                status: "completed".to_string(),
+                downloaded_at: current_iso_timestamp(),
+                error_message: None,
+                file_size_display: Some(format_size_display(primary_size)),
+                duration_seconds: None,
+                channel_name: None,
+            };
+
+            if let Some(hist_path) = history_file_path(&app_clone) {
+                let _ = add_history_item_to_path(&hist_path, completed_item.clone());
+            }
+
+            let _ = app_clone.emit("video-download-complete", serde_json::json!({
+                "task_id": task_id_clone,
+                "item": completed_item,
+                "files": file_names,
+                "file_count": moved.len()
+            }));
+            crate::task_queue::remove_task(&app_clone, &task_id_clone);
+        } else {
+            crate::task_queue::remove_task(&app_clone, &task_id_clone);
+            let (err_cat, err_msg) = if exit_code == 0 && moved.is_empty() {
+                (
+                    "DownloadFailed".to_string(),
+                    "aria2c finished but no files were found in the download folder.".to_string(),
+                )
+            } else {
+                classify_aria2c_error(&stderr_output, exit_code)
+            };
+            let failed_item = DownloadHistoryItem {
+                id: task_id_clone.clone(),
+                title: final_title,
+                url: source_clone.clone(),
+                platform: "torrent".to_string(),
+                format: "torrent".to_string(),
+                file_path: String::new(),
+                file_size_bytes: 0,
+                thumbnail_url: thumb_url,
+                status: "failed".to_string(),
+                downloaded_at: current_iso_timestamp(),
+                error_message: Some(format!("{err_cat}: {err_msg}")),
+                file_size_display: Some("0 B".to_string()),
+                duration_seconds: None,
+                channel_name: None,
+            };
+
+            if let Some(hist_path) = history_file_path(&app_clone) {
+                let _ = add_history_item_to_path(&hist_path, failed_item);
+            }
+
+            let _ = app_clone.emit("video-download-error", serde_json::json!({
+                "task_id": task_id_clone,
+                "error": err_msg
+            }));
+        }
+    });
+
+    Ok(task_id)
+}
+
 async fn spawn_video_download_task(
     app: AppHandle,
     request: VideoDownloadRequest,
@@ -2577,6 +3747,12 @@ async fn spawn_video_download_task(
     let raw_url = request.url.trim().to_string();
     if raw_url.is_empty() {
         return Err("Download URL cannot be empty".to_string());
+    }
+    // 06/12/2026 — 1.0.8.7: torrent/magnet inputs bypass yt-dlp entirely
+    // (and bypass resolve_and_clean_video_url, which would mangle magnet
+    // query strings). Detected on the raw input, before any URL cleaning.
+    if let Some(kind) = classify_torrent_input(&raw_url) {
+        return spawn_torrent_download_task(app, request, existing_task_id, existing_stage_id, kind).await;
     }
     let raw_for_resolve = raw_url.clone();
     let url = tauri::async_runtime::spawn_blocking(move || resolve_and_clean_video_url(&raw_for_resolve))
@@ -2929,27 +4105,14 @@ async fn spawn_video_download_task(
                         let eta = parts[5].trim().to_string();
                         emit_dl_progress(percent, &speed, &eta, downloaded, total, &final_title, "downloading", "downloading");
                     }
-                } else if trimmed.starts_with("[#") && trimmed.contains("%)") && trimmed.contains("DL:") {
-                    // Parse aria2c live progress line: `[#b2bf9c 147MiB/154MiB(95%) CN:13 DL:7.2MiB ETA:1s]`
-                    let pct = trimmed
-                        .split("%)")
-                        .next()
-                        .and_then(|left| left.rsplit('(').next())
-                        .and_then(|n| n.trim().parse::<f64>().ok())
-                        .unwrap_or(0.0);
-                    let dl_speed = trimmed
-                        .split("DL:")
-                        .nth(1)
-                        .and_then(|s| s.split_whitespace().next())
-                        .map(|s| format!("{s}/s"))
-                        .unwrap_or_else(|| "0 KiB/s".to_string());
-                    let eta = trimmed
-                        .split("ETA:")
-                        .nth(1)
-                        .and_then(|s| s.split(|c: char| c.is_whitespace() || c == ']').next())
-                        .unwrap_or("--:--")
-                        .to_string();
-                    emit_dl_progress(pct, &dl_speed, &eta, 0, 0, &final_title, "downloading (16x)", "downloading");
+                } else if let Some((pct, dl_speed, eta, dl_bytes, tot_bytes)) =
+                    parse_aria2c_progress_line(trimmed)
+                {
+                    // aria2c live progress line (relayed by yt-dlp):
+                    // `[#b2bf9c 147MiB/154MiB(95%) CN:13 DL:7.2MiB ETA:1s]`
+                    // 06/12/2026 — 1.0.8.7: parsing lives in
+                    // parse_aria2c_progress_line() so the torrent task reuses it.
+                    emit_dl_progress(pct, &dl_speed, &eta, dl_bytes, tot_bytes, &final_title, "downloading (16x)", "downloading");
                 } else if trimmed.starts_with("[download] Destination:") {
                     let dest = trimmed.trim_start_matches("[download] Destination:").trim();
                     final_file_path = dest.to_string();
@@ -4010,5 +5173,251 @@ mod tests {
         assert_eq!(copied2, copied);
         let _ = std::fs::remove_dir_all(&src_dir);
         let _ = std::fs::remove_dir_all(&dst_dir);
+    }
+
+    // ------------------------------------------------------------------
+    // Torrent / Magnet via aria2c — 06/12/2026, 1.0.8.7 (Ken order)
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn test_classify_torrent_input_magnet() {
+        assert_eq!(
+            classify_torrent_input("magnet:?xt=urn:btih:ABCDEF1234567890ABCDEF1234567890ABCDEF12&dn=Ubuntu"),
+            Some(TorrentKind::Magnet)
+        );
+        // Uppercase scheme / param still matches.
+        assert_eq!(
+            classify_torrent_input("MAGNET:?XT=URN:BTIH:abcdef1234567890"),
+            Some(TorrentKind::Magnet)
+        );
+        // Magnet without an info-hash is not a torrent.
+        assert_eq!(classify_torrent_input("magnet:?dn=NoHash"), None);
+        assert_eq!(classify_torrent_input("magnet:?"), None);
+    }
+
+    #[test]
+    fn test_classify_torrent_input_torrent_file() {
+        assert_eq!(
+            classify_torrent_input("https://releases.ubuntu.com/24.04/ubuntu-24.04.3-desktop-amd64.iso.torrent"),
+            Some(TorrentKind::TorrentFile)
+        );
+        // Query string after .torrent still matches.
+        assert_eq!(
+            classify_torrent_input("https://example.com/x.torrent?token=abc&dl=1"),
+            Some(TorrentKind::TorrentFile)
+        );
+        // Real local .torrent file.
+        let dir = std::env::temp_dir().join("pizza_test_torrent_cls");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("movie.torrent");
+        std::fs::write(&f, b"d8:announce0e").unwrap();
+        assert_eq!(
+            classify_torrent_input(f.to_str().unwrap()),
+            Some(TorrentKind::TorrentFile)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        // Bare word ending in .torrent with no scheme and no file: not a download.
+        assert_eq!(classify_torrent_input("something.torrent"), None);
+    }
+
+    #[test]
+    fn test_classify_torrent_input_negative() {
+        // Ordinary video URLs must NOT route to aria2c.
+        assert_eq!(
+            classify_torrent_input("https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
+            None
+        );
+        assert_eq!(
+            classify_torrent_input("https://www.iq.com/play/1fkwu7785kk"),
+            None
+        );
+        assert_eq!(classify_torrent_input("hello world"), None);
+        assert_eq!(classify_torrent_input(""), None);
+        assert_eq!(classify_torrent_input("   "), None);
+    }
+
+    #[test]
+    fn test_torrent_display_name() {
+        assert_eq!(
+            torrent_display_name("magnet:?xt=urn:btih:ABCDEF1234567890&dn=Ubuntu%2024.04%20Desktop&tr=udp%3A%2F%2Ftracker"),
+            "Ubuntu 24.04 Desktop"
+        );
+        assert_eq!(
+            torrent_display_name("magnet:?xt=urn:btih:ABCDEF1234567890ABCDEF12"),
+            "magnet btih:ABCDEF1234"
+        );
+        assert_eq!(
+            torrent_display_name("https://example.com/ubuntu-24.04.3-desktop-amd64.iso.torrent"),
+            "ubuntu-24.04.3-desktop-amd64.iso"
+        );
+        assert_eq!(
+            torrent_display_name("https://example.com/x.torrent?token=1"),
+            "x"
+        );
+    }
+
+    #[test]
+    fn test_parse_aria2c_size() {
+        assert_eq!(parse_aria2c_size("147MiB"), Some(147 * 1024 * 1024));
+        assert_eq!(parse_aria2c_size("2.3GiB"), Some((2.3 * 1024.0 * 1024.0 * 1024.0) as u64));
+        assert_eq!(parse_aria2c_size("512KiB"), Some(512 * 1024));
+        assert_eq!(parse_aria2c_size("123"), Some(123));
+        assert_eq!(parse_aria2c_size("1.5TiB"), Some((1.5 * 1024.0f64.powi(4)) as u64));
+        assert_eq!(parse_aria2c_size(""), None);
+        assert_eq!(parse_aria2c_size("abc"), None);
+    }
+
+    #[test]
+    fn test_parse_aria2c_progress_line() {
+        let (pct, speed, eta, dl, tot) =
+            parse_aria2c_progress_line("[#b2bf9c 147MiB/154MiB(95%) CN:13 DL:7.2MiB ETA:1s]")
+                .expect("parses");
+        assert!((pct - 95.0).abs() < f64::EPSILON);
+        assert_eq!(speed, "7.2MiB/s");
+        assert_eq!(eta, "1s");
+        assert_eq!(dl, 147 * 1024 * 1024);
+        assert_eq!(tot, 154 * 1024 * 1024);
+        // Non-progress lines return None.
+        assert!(parse_aria2c_progress_line("[#b2bf9c 0B/154MiB CN:0]").is_none());
+        assert!(parse_aria2c_progress_line("Download Results:").is_none());
+        assert!(parse_aria2c_progress_line("").is_none());
+    }
+
+    #[test]
+    fn test_build_aria2c_torrent_args() {
+        let stage = Path::new(r"C:\Users\Ken Dao\AppData\Local\Temp\pz_dl\abc123");
+        let args = build_aria2c_torrent_args(
+            "magnet:?xt=urn:btih:ABCDEF1234567890",
+            stage,
+        );
+        assert!(args.iter().any(|a| a == "--seed-time=0"), "no seeding after download");
+        assert!(args.iter().any(|a| a == "--summary-interval=1"));
+        assert!(args.iter().any(|a| a == "--file-allocation=none"));
+        assert!(args.iter().any(|a| a == "--bt-max-peers=55"));
+        assert!(args.iter().any(|a| a == "--allow-overwrite=true"));
+        // 06/12/2026: PC has no IPv6 default route; without this flag
+        // aria2c aborts with "unreachable network" instead of using IPv4.
+        assert!(args.iter().any(|a| a == "--disable-ipv6"));
+        assert!(args.iter().any(|a| a.starts_with("--dir=")));
+        // 06/12/2026 — 1.0.8.11: DHT entry point (bootstrap never fires
+        // without it on this PC) + default trackers on the bare magnet.
+        assert!(args
+            .iter()
+            .any(|a| a == "--dht-entry-point=router.bittorrent.com:6881"));
+        let last = args.last().unwrap();
+        assert!(last.starts_with("magnet:?xt=urn:btih:ABCDEF1234567890"));
+        assert!(last.contains("&tr=udp://tracker.opentrackr.org:1337/announce"));
+    }
+
+    #[test]
+    fn test_magnet_with_default_trackers() {
+        // 06/12/2026 — 1.0.8.11: bare magnet gains default trackers; a
+        // magnet that already has tr= is untouched, as are .torrent URLs.
+        let bare = "magnet:?xt=urn:btih:ABCDEF1234567890&dn=Test";
+        let with_tr = format!("{bare}&tr=https://torrent.ubuntu.com/announce");
+        assert_eq!(magnet_with_default_trackers(&with_tr), with_tr);
+        assert_eq!(
+            magnet_with_default_trackers("https://example.com/x.torrent"),
+            "https://example.com/x.torrent"
+        );
+        let out = magnet_with_default_trackers(bare);
+        assert!(out.starts_with(bare));
+        for tr in DEFAULT_MAGNET_TRACKERS {
+            assert!(out.contains(&format!("&tr={tr}")), "missing tracker {tr}");
+        }
+        // A dn= value containing "tr=" must not count as a tracker param.
+        let tricky = "magnet:?xt=urn:btih:ABCDEF1234567890&dn=tr=x";
+        assert!(magnet_with_default_trackers(tricky).contains("&tr=udp://"));
+    }
+
+    #[test]
+    fn test_classify_aria2c_error() {
+        let (cat, _) = classify_aria2c_error("Exception: No such file or directory", 1);
+        assert_eq!(cat, "TorrentNotFound");
+        let (cat, _) = classify_aria2c_error("Exception: Unrecognized URI or unsupported protocol", 1);
+        assert_eq!(cat, "InvalidTorrent");
+        let (cat, msg) = classify_aria2c_error("Exception: Connection timed out", 1);
+        assert_eq!(cat, "NetworkTimeout");
+        assert!(msg.contains("no seeders"));
+        let (cat, _) = classify_aria2c_error("Exception: Name resolution failed", 1);
+        assert_eq!(cat, "NetworkError");
+        let (cat, _) = classify_aria2c_error("Exception: Permission denied", 1);
+        assert_eq!(cat, "WriteError");
+        let (cat, msg) = classify_aria2c_error("", 7);
+        assert_eq!(cat, "DownloadFailed");
+        assert!(msg.contains('7'));
+    }
+
+    #[test]
+    fn test_collect_finished_files() {
+        let dir = std::env::temp_dir().join("pizza_test_torrent_collect");
+        let _ = std::fs::remove_dir_all(&dir);
+        let sub = dir.join("Ubuntu 24.04");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(sub.join("ubuntu.iso"), b"iso").unwrap();
+        std::fs::write(sub.join("ubuntu.iso.aria2"), b"ctl").unwrap();
+        std::fs::write(dir.join("readme.txt"), b"r").unwrap();
+        std::fs::write(dir.join("half.part"), b"p").unwrap();
+        let mut found = collect_finished_files(&dir);
+        // Sort by FILE NAME, not full path: the torrent subdir
+        // ("Ubuntu 24.04/...") sorts before the root file by path, but
+        // the assertion is about which files are collected, not order.
+        let mut names: Vec<String> = found
+            .drain(..)
+            .map(|p| p.file_name().unwrap().to_string_lossy().to_string())
+            .collect();
+        names.sort();
+        assert_eq!(names, vec!["readme.txt", "ubuntu.iso"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_read_aria2c_segment_splits_on_cr_and_lf() {
+        // 06/12/2026 — 1.0.8.8: aria2c live status is \r-separated; a
+        // \n-only reader captured 0 lines in 120s of E2E downloading.
+        use std::io::Cursor;
+        let data = b"[#aaaa 0B/5.9GiB(0%) CN:0 DL:0B]\r[#aaaa 10MiB/5.9GiB(0%) CN:5 DL:2.0MiB]\rDone.\nLast line no newline";
+        let mut cursor = Cursor::new(data.to_vec());
+        let mut pending = Vec::new();
+        assert_eq!(
+            read_aria2c_segment(&mut cursor, &mut pending).as_deref(),
+            Some("[#aaaa 0B/5.9GiB(0%) CN:0 DL:0B]")
+        );
+        assert_eq!(
+            read_aria2c_segment(&mut cursor, &mut pending).as_deref(),
+            Some("[#aaaa 10MiB/5.9GiB(0%) CN:5 DL:2.0MiB]")
+        );
+        assert_eq!(
+            read_aria2c_segment(&mut cursor, &mut pending).as_deref(),
+            Some("Done.")
+        );
+        // EOF remainder without a terminator is still returned once.
+        assert_eq!(
+            read_aria2c_segment(&mut cursor, &mut pending).as_deref(),
+            Some("Last line no newline")
+        );
+        assert_eq!(read_aria2c_segment(&mut cursor, &mut pending), None);
+        // Empty input -> None immediately.
+        let mut empty = Cursor::new(Vec::<u8>::new());
+        let mut pending2 = Vec::new();
+        assert_eq!(read_aria2c_segment(&mut empty, &mut pending2), None);
+    }
+
+    #[test]
+    fn test_classify_platform_torrent() {
+        assert_eq!(
+            classify_platform("magnet:?xt=urn:btih:ABCDEF1234567890"),
+            "torrent"
+        );
+        assert_eq!(
+            classify_platform("https://example.com/x.torrent"),
+            "torrent"
+        );
+        // Ordinary URLs unchanged.
+        assert_eq!(
+            classify_platform("https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
+            "youtube"
+        );
     }
 }

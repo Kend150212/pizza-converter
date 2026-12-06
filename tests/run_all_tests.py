@@ -45,6 +45,13 @@ from test_ai_shorts_long_path import (
     TestHighlightPathsShortNamesUnchanged, TestHighlightPathsLongStem,
     TestHighlightPathsWiring,
 )
+# 06/12/2026 - Torrent/Magnet download via aria2c (Ken order: "Them torrent/magnet qua aria2c").
+from test_torrent_downloader import (
+    TestTorrentClassifyMirror, TestTorrentDisplayNameMirror,
+    TestParseAria2cMirror, TestBuildAria2cArgsMirror,
+    TestClassifyAria2cErrorMirror, TestTorrentRustWiring,
+    TestTorrentFrontendWiring, TestTorrentQuickDownloadNode,
+)
 
 def run_suite(tiers=None, verbose=False, json_output=False):
     suite = unittest.TestSuite()
@@ -61,7 +68,11 @@ def run_suite(tiers=None, verbose=False, json_output=False):
                 TestSaveLoadRoundTrip, TestLoadFallbacks, TestDubSidecarWiring,
                 TestRadialStudioVoice,
                 TestHighlightPathsShortNamesUnchanged, TestHighlightPathsLongStem,
-                TestHighlightPathsWiring):
+                TestHighlightPathsWiring,
+                TestTorrentClassifyMirror, TestTorrentDisplayNameMirror,
+                TestParseAria2cMirror, TestBuildAria2cArgsMirror,
+                TestClassifyAria2cErrorMirror, TestTorrentRustWiring,
+                TestTorrentFrontendWiring, TestTorrentQuickDownloadNode):
         tier5_suite.addTests(loader.loadTestsFromTestCase(_tc))
 
     tier_map = {

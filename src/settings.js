@@ -7401,6 +7401,26 @@ function extractFirstVideoDlHttpUrl(raw) {
   return m[0].replace(/[)\]},;.]+$/, '');
 }
 
+// 06/12/2026 — 1.0.8.7: torrent/magnet inputs. Mirrors the Rust
+// classify_torrent_input(): magnet needs `xt=urn:btih:` + a hash;
+// .torrent needs an http(s) URL or a Windows absolute path to a real
+// .torrent file (a bare word ending in .torrent is not a download).
+function isTorrentVideoDlInput(raw) {
+  if (!raw || typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('magnet:?')) {
+    const idx = lower.indexOf('xt=urn:btih:');
+    if (idx === -1) return false;
+    return /^[a-z0-9]+/i.test(lower.slice(idx + 'xt=urn:btih:'.length));
+  }
+  const pathPart = trimmed.split(/[?#]/)[0];
+  if (!/\.torrent$/i.test(pathPart)) return false;
+  if (/^https?:\/\//i.test(lower)) return true;
+  return /^[a-z]:\\|^\\\\/i.test(trimmed);
+}
+
 function needsVideoDlRedirectResolve(url) {
   if (!url || typeof url !== 'string') return false;
   const lower = url.trim().toLowerCase();
@@ -7424,6 +7444,10 @@ function needsVideoDlRedirectResolve(url) {
 
 function classifyVideoDlUrl(url) {
   if (!url) return { platform: 'generic', label: 'Ready', badgeClass: 'badge-generic', isChannel: false };
+  // 06/12/2026 — 1.0.8.7: torrent/magnet first, before http(s) patterns.
+  if (isTorrentVideoDlInput(url)) {
+    return { platform: 'torrent', label: 'Torrent', badgeClass: 'badge-generic', isChannel: false };
+  }
   const u = extractFirstVideoDlHttpUrl(url).toLowerCase();
   if (u.includes('youtube.com') || u.includes('youtu.be')) {
     const isChan = u.includes('/playlist') || u.includes('/@') || u.includes('/channel/') || u.includes('/c/');
@@ -7462,6 +7486,8 @@ async function refreshVideoDlEnvStatus() {
   const ffmpegPath = document.getElementById('videodl-ffmpeg-path');
   const btnInstallYtdlp = document.getElementById('btn-install-ytdlp');
   const btnInstallFfmpeg = document.getElementById('btn-install-ffmpeg');
+  // 06/12/2026 — 1.0.8.7: aria2c (torrent/magnet) install button.
+  const btnInstallAria2c = document.getElementById('btn-install-aria2c');
   const dotYtdlp = document.getElementById('dot-ytdlp');
   const dotFfmpeg = document.getElementById('dot-ffmpeg');
 
@@ -7525,6 +7551,32 @@ async function refreshVideoDlEnvStatus() {
       }
       if (dotPhantomjs) dotPhantomjs.className = 'videodl-env-dot err';
       if (phantomjsPath) phantomjsPath.textContent = 'Not detected — iQIYI (iq.com) downloads need PhantomJS (bundled with the app)';
+    }
+
+    // 06/12/2026 — 1.0.8.7: aria2c is what makes torrent/magnet work
+    // (direct aria2c, no yt-dlp). It is NOT bundled (GPLv2) — the user
+    // installs it via WinGet, same as yt-dlp/ffmpeg. Missing aria2c does
+    // NOT force the env card open: most users never torrent, and the
+    // overall "ready" state still only depends on yt-dlp + ffmpeg.
+    const aria2cPill = document.getElementById('videodl-aria2c-pill');
+    const aria2cPath = document.getElementById('videodl-aria2c-path');
+    const dotAria2c = document.getElementById('dot-aria2c');
+    if (env.aria2c_found) {
+      if (aria2cPill) {
+        aria2cPill.textContent = env.aria2c_version ? `v${env.aria2c_version}` : 'Installed';
+        aria2cPill.className = 'cai-status-pill ok';
+      }
+      if (dotAria2c) dotAria2c.className = 'videodl-env-dot ok';
+      if (aria2cPath) aria2cPath.textContent = env.aria2c_path || 'Found in system PATH';
+      if (btnInstallAria2c) btnInstallAria2c.classList.add('hidden');
+    } else {
+      if (aria2cPill) {
+        aria2cPill.textContent = 'Not Found';
+        aria2cPill.className = 'cai-status-pill err';
+      }
+      if (dotAria2c) dotAria2c.className = 'videodl-env-dot err';
+      if (aria2cPath) aria2cPath.textContent = 'Not detected — torrent/magnet downloads need aria2c (Install button below)';
+      if (btnInstallAria2c) btnInstallAria2c.classList.remove('hidden');
     }
 
     if (overallPill) {
@@ -8005,6 +8057,11 @@ function bindVideoDownloaderEvents() {
   if (btnInstallFf) {
     btnInstallFf.addEventListener('click', () => installVideoDlTool('ffmpeg', btnInstallFf));
   }
+  // 06/12/2026 — 1.0.8.7: aria2c install (torrent/magnet).
+  const btnInstallAria2c = document.getElementById('btn-install-aria2c');
+  if (btnInstallAria2c) {
+    btnInstallAria2c.addEventListener('click', () => installVideoDlTool('aria2c', btnInstallAria2c));
+  }
 
   // Browse destination directory
   const btnBrowse = document.getElementById('btn-browse-videodl-dir');
@@ -8145,11 +8202,11 @@ function bindVideoDownloaderEvents() {
         } catch {}
       }
       const extracted = extractFirstVideoDlHttpUrl(clipText || '');
-      if (extracted && (extracted.startsWith('http://') || extracted.startsWith('https://'))) {
+      if (extracted && (extracted.startsWith('http://') || extracted.startsWith('https://') || isTorrentVideoDlInput(extracted))) {
         urlInput.value = extracted;
         urlInput.dispatchEvent(new Event('input'));
       } else {
-        alert('No valid HTTP/HTTPS video URL found on the clipboard.');
+        alert('No valid video URL, magnet link or .torrent file found on the clipboard.');
       }
     });
   }
@@ -8175,8 +8232,10 @@ function bindVideoDownloaderEvents() {
   if (btnStart) {
     btnStart.addEventListener('click', async () => {
       const url = urlInput ? extractFirstVideoDlHttpUrl(urlInput.value) : '';
-      if (!url || (!url.startsWith('http://') && !url.startsWith('https://'))) {
-        alert('Please enter a valid video or channel URL starting with http:// or https://');
+      // 06/12/2026 — 1.0.8.7: magnet links and .torrent files/URLs are
+      // valid download inputs even though they are not http(s) URLs.
+      if (!url || ((!url.startsWith('http://') && !url.startsWith('https://')) && !isTorrentVideoDlInput(url))) {
+        alert('Please enter a valid video or channel URL starting with http:// or https://, or a magnet link / .torrent file');
         if (urlInput) urlInput.focus();
         return;
       }

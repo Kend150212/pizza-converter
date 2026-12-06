@@ -29,5 +29,34 @@ fn main() {
         std::process::exit(if ok { 0 } else { 1 });
     }
 
+    // 06/12/2026 — 1.0.8.7: hidden self-test flag. Runs the REAL torrent
+    // code path (find_aria2c + build args + parse progress) with no window,
+    // writes the JSON report to %TEMP%\pizza-diagnose-torrent.json and exits.
+    // The stage dir is KEPT so the downloaded files can be inspected.
+    // Usage: pizza-converter.exe --pizza-diagnose-torrent [source] [seconds]
+    if args.iter().any(|a| a == "--pizza-diagnose-torrent") {
+        let after: Vec<String> = args
+            .iter()
+            .skip_while(|a| a.as_str() != "--pizza-diagnose-torrent")
+            .skip(1)
+            .cloned()
+            .collect();
+        let source = after
+            .first()
+            .cloned()
+            .unwrap_or_else(|| {
+                "https://releases.ubuntu.com/24.04/ubuntu-24.04.3-desktop-amd64.iso.torrent".to_string()
+            });
+        let max_secs: u64 = after.get(1).and_then(|s| s.parse().ok()).unwrap_or(90);
+        let report = convertx_lib::video_downloader::diagnose_torrent_blocking(&source, max_secs);
+        let out_path = std::env::temp_dir().join("pizza-diagnose-torrent.json");
+        let _ = std::fs::write(
+            &out_path,
+            serde_json::to_string_pretty(&report).unwrap_or_default(),
+        );
+        eprintln!("diagnose-torrent report written to {}", out_path.display());
+        std::process::exit(if report["ok"].as_bool().unwrap_or(false) { 0 } else { 1 });
+    }
+
     convertx_lib::run();
 }
