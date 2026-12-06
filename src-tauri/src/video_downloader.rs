@@ -446,6 +446,14 @@ pub fn find_aria2c() -> Option<PathBuf> {
             }
         }
     }
+    // 3. App-managed copy downloaded on first torrent use (06/12/2026 —
+    // 1.0.8.12): the exact version the app verified, and it works for
+    // every user with no manual install. Preferred over system installs.
+    if let Some(managed) = aria2c_managed_bin_path() {
+        if managed.is_file() {
+            return Some(managed);
+        }
+    }
     #[cfg(windows)]
     {
         if let Ok(local) = std::env::var("LOCALAPPDATA") {
@@ -509,6 +517,378 @@ pub fn find_aria2c() -> Option<PathBuf> {
         }
     }
     None
+}
+
+// ---------------------------------------------------------------------------
+// aria2c auto-download on first torrent use — 06/12/2026, 1.0.8.12
+// (Ken order "tu tai khi dung lan dau").
+// ---------------------------------------------------------------------------
+// Why: aria2c is GPLv2, so it is NEVER bundled in the MSIX (Ken's license
+// rule) — but a user who just downloaded the app should not have to
+// install anything by hand either. On the first torrent/magnet download
+// where find_aria2c() finds nothing, the app downloads the OFFICIAL aria2
+// Windows 64-bit release zip from github.com/aria2/aria2 (HTTPS only,
+// pinned version + pinned asset name, no mirrors), verifies it (zip size
+// + layout + `aria2c.exe --version` reports exactly 1.37.0), extracts it
+// with the inbox `tar.exe` (zip support ships with Windows 10 1803+;
+// PowerShell Expand-Archive is the fallback) into the app-managed helper
+// dir `%LOCALAPPDATA%\Pizza Converter\bin\` — the same dir the PhantomJS
+// runtime copy lives in, because a child process CAN execute from there
+// (it cannot execute from inside `C:\Program Files\WindowsApps\`,
+// proven 30/11/2026) — and copies the GPLv2 COPYING text from the zip
+// next to it. find_aria2c() prefers this managed copy over system
+// installs (it is the exact version the app verified).
+// If the GitHub download fails, the fallback is the existing winget
+// install (`winget install --id aria2.aria2 -e`, same as Settings >
+// Video Downloader > Install aria2c). If both fail, the torrent fails
+// with a plain message naming the manual winget command — the job never
+// hangs and the app never crashes. No admin rights needed: LOCALAPPDATA
+// is per-user and winget installs per-user by default.
+// macOS is NOT covered by the download (the zip is Windows-only): a
+// missing aria2c on macOS reports the brew command instead.
+
+/// aria2c version the app auto-downloads (pinned — never "latest").
+pub const ARIA2C_VERSION: &str = "1.37.0";
+
+/// Official aria2 GitHub release zip (Windows 64-bit). Verified live
+/// 06/12/2026 via the GitHub API: asset `aria2-1.37.0-win-64bit-build1.zip`,
+/// 2,475,379 bytes. The release publishes NO checksum file, so verification
+/// is zip size + layout + `aria2c.exe --version` (see aria2c_version_ok()).
+pub const ARIA2C_WIN64_ZIP_URL: &str =
+    "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip";
+pub const ARIA2C_WIN64_ZIP_NAME: &str = "aria2-1.37.0-win-64bit-build1.zip";
+pub const ARIA2C_WIN64_ZIP_INNER_DIR: &str = "aria2-1.37.0-win-64bit-build1";
+
+/// Expected first line of `aria2c.exe --version` for the pinned release.
+pub fn aria2c_expected_version_line() -> String {
+    format!("aria2 version {ARIA2C_VERSION}")
+}
+
+/// True when a `--version` first line belongs to the pinned release.
+/// Pure helper — unit-tested.
+pub fn aria2c_version_ok(first_line: &str) -> bool {
+    first_line.trim() == aria2c_expected_version_line()
+}
+
+/// Path of `aria2c.exe` inside the extracted release zip, relative to the
+/// extraction dir. Pure helper — unit-tested.
+pub fn aria2c_zip_inner_exe_relpath() -> String {
+    format!("{ARIA2C_WIN64_ZIP_INNER_DIR}/aria2c.exe")
+}
+
+/// App-managed helper binary dir: `%LOCALAPPDATA%\Pizza Converter\bin`
+/// (same dir as the PhantomJS runtime copy). Takes an explicit base so
+/// tests can point it at a temp dir without touching env vars.
+pub fn aria2c_managed_bin_dir_in(localappdata: &Path) -> PathBuf {
+    localappdata.join("Pizza Converter").join("bin")
+}
+
+/// The managed aria2c home, or None when LOCALAPPDATA is unavailable.
+pub fn aria2c_managed_bin_dir() -> Option<PathBuf> {
+    let local = dirs::data_local_dir()?;
+    Some(aria2c_managed_bin_dir_in(&local))
+}
+
+/// Full path of the managed `aria2c.exe`, or None when LOCALAPPDATA is
+/// unavailable. Windows only in practice (the download is win64); on
+/// macOS the name is `aria2c`.
+pub fn aria2c_managed_bin_path() -> Option<PathBuf> {
+    let dir = aria2c_managed_bin_dir()?;
+    Some(dir.join(if cfg!(windows) { "aria2c.exe" } else { "aria2c" }))
+}
+
+/// How aria2c was obtained for this run (reported by the diagnose flag
+/// and written to convert.log so the first-use download is visible).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Aria2cSetupMethod {
+    AlreadyInstalled,
+    DownloadedGithub,
+    InstalledWinget,
+}
+
+impl Aria2cSetupMethod {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Aria2cSetupMethod::AlreadyInstalled => "already-installed",
+            Aria2cSetupMethod::DownloadedGithub => "downloaded-github",
+            Aria2cSetupMethod::InstalledWinget => "installed-winget",
+        }
+    }
+}
+
+/// One-flight guard: two torrents starting at once must not download
+/// aria2c twice (or extract over each other).
+static ARIA2C_SETUP_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Write one setup line to convert.log when an app handle is present
+/// (headless callers like the diagnose flag get the lines back in the
+/// return value instead).
+fn aria2c_setup_log(app: Option<&AppHandle>, log: &[String]) {
+    if let Some(a) = app {
+        for line in log {
+            append_dl_log(a, line);
+        }
+    }
+}
+
+/// Install aria2c via winget (Windows) — the same install the Settings >
+/// Video Downloader > Install aria2c button runs. Synchronous; Err carries
+/// winget's own stderr tail so the caller can name the cause.
+#[cfg(windows)]
+pub fn install_aria2c_via_winget() -> Result<(), String> {
+    let mut cmd = create_command("winget");
+    cmd.args([
+        "install",
+        "--id",
+        "aria2.aria2",
+        "-e",
+        "--accept-package-agreements",
+        "--accept-source-agreements",
+    ]);
+    cmd.stdout(std::process::Stdio::piped());
+    cmd.stderr(std::process::Stdio::piped());
+    let out = cmd
+        .output()
+        .map_err(|e| format!("Failed to spawn winget: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let mut detail = aria2c_stderr_tail(&stderr, 3, 400);
+    let out_tail = aria2c_stderr_tail(&stdout, 2, 200);
+    if !out_tail.is_empty() {
+        if !detail.is_empty() {
+            detail.push_str(" | ");
+        }
+        detail.push_str(&out_tail);
+    }
+    Err(format!("winget install failed: {detail}"))
+}
+
+/// Download the official aria2 release zip with curl.exe, verify it and
+/// install `aria2c.exe` (+ the GPLv2 COPYING text from the zip) into
+/// `bin_dir`. Appends evidence lines (URL, bytes, verify result) to `log`.
+/// Returns the installed exe path. Windows-only (win64 zip).
+#[cfg(windows)]
+fn download_aria2c_from_github(bin_dir: &Path, log: &mut Vec<String>) -> Result<PathBuf, String> {
+    let _ = std::fs::create_dir_all(bin_dir);
+    let tmp_dir = std::env::temp_dir().join(format!("pz_aria2c_dl_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    std::fs::create_dir_all(&tmp_dir)
+        .map_err(|e| format!("Could not create temp dir {}: {e}", tmp_dir.to_string_lossy()))?;
+    let zip_path = tmp_dir.join(ARIA2C_WIN64_ZIP_NAME);
+    log.push(format!(
+        "[ARIA2C-SETUP] downloading {ARIA2C_WIN64_ZIP_URL}"
+    ));
+    // curl.exe ships with Windows 10 1803+ (same binary the redirect
+    // follower in this file already uses). --fail so an HTTP error fails
+    // instead of writing an error page into the "zip".
+    let mut cmd = create_command("curl.exe");
+    cmd.args([
+        "-s", "-L", "--fail",
+        "--connect-timeout", "15",
+        "--max-time", "300",
+        "-o",
+    ]);
+    cmd.arg(&zip_path);
+    cmd.args(["--", ARIA2C_WIN64_ZIP_URL]);
+    cmd.stdout(std::process::Stdio::piped());
+    cmd.stderr(std::process::Stdio::piped());
+    let out = match cmd.output() {
+        Ok(o) => o,
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&tmp_dir);
+            return Err(format!("Failed to run curl.exe: {e}"));
+        }
+    };
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        return Err(format!(
+            "download from {ARIA2C_WIN64_ZIP_URL} failed (curl exit {}): {}",
+            out.status.code().unwrap_or(-1),
+            aria2c_stderr_tail(&stderr, 3, 400)
+        ));
+    }
+    let zip_len = std::fs::metadata(&zip_path).map(|m| m.len()).unwrap_or(0);
+    log.push(format!(
+        "[ARIA2C-SETUP] downloaded {zip_len} bytes (expected ~2,475,379)"
+    ));
+    // Sanity: the real zip is 2,475,379 bytes; anything far smaller is an
+    // error page / truncated download, not the release.
+    if zip_len < 1_000_000 {
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        return Err(format!(
+            "downloaded file is only {zip_len} bytes (expected ~2.5 MB) — the download looks truncated."
+        ));
+    }
+    // Extract with the inbox tar.exe (zip support since Windows 10 1803);
+    // PowerShell Expand-Archive is the fallback.
+    let extract_dir = tmp_dir.join("extracted");
+    let _ = std::fs::create_dir_all(&extract_dir);
+    let mut extracted = false;
+    {
+        let mut tar = create_command("tar.exe");
+        tar.args(["-xf"]);
+        tar.arg(&zip_path);
+        tar.args(["-C"]);
+        tar.arg(&extract_dir);
+        tar.stdout(std::process::Stdio::null());
+        tar.stderr(std::process::Stdio::piped());
+        if let Ok(o) = tar.output() {
+            extracted = o.status.success();
+        }
+    }
+    if !extracted {
+        let mut ps = create_command("powershell");
+        ps.args([
+            "-NoProfile",
+            "-Command",
+            &format!(
+                "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
+                zip_path.to_string_lossy(),
+                extract_dir.to_string_lossy()
+            ),
+        ]);
+        ps.stdout(std::process::Stdio::null());
+        ps.stderr(std::process::Stdio::piped());
+        let ps_ok = matches!(ps.output(), Ok(o) if o.status.success());
+        if !ps_ok {
+            let _ = std::fs::remove_dir_all(&tmp_dir);
+            return Err(
+                "could not extract the aria2c zip (tar.exe and Expand-Archive both failed)."
+                    .to_string(),
+            );
+        }
+    }
+    let inner_exe = extract_dir
+        .join(ARIA2C_WIN64_ZIP_INNER_DIR)
+        .join("aria2c.exe");
+    if !inner_exe.is_file() {
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        return Err(format!(
+            "the downloaded zip does not contain {} — refusing to install it.",
+            aria2c_zip_inner_exe_relpath()
+        ));
+    }
+    // Verify the binary really is the pinned release (also proves it runs).
+    match get_binary_version(&inner_exe, "--version") {
+        Some(first) if aria2c_version_ok(&first) => {
+            log.push(format!(
+                "[ARIA2C-SETUP] verified: {first} (zip layout + --version match)"
+            ));
+        }
+        Some(first) => {
+            let _ = std::fs::remove_dir_all(&tmp_dir);
+            return Err(format!(
+                "downloaded aria2c reports version '{first}' (expected '{}') — refusing to install it.",
+                aria2c_expected_version_line()
+            ));
+        }
+        None => {
+            let _ = std::fs::remove_dir_all(&tmp_dir);
+            return Err(
+                "downloaded aria2c.exe did not run (`--version` produced no output) — refusing to install it."
+                    .to_string(),
+            );
+        }
+    }
+    let dest = bin_dir.join("aria2c.exe");
+    if let Err(e) = std::fs::copy(&inner_exe, &dest) {
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        return Err(format!(
+            "could not copy aria2c.exe to {}: {e}",
+            dest.to_string_lossy()
+        ));
+    }
+    // Keep the GPLv2 license text next to the binary (it ships in the zip
+    // as COPYING): the app distributes no GPL code, but the runtime copy
+    // on the user's disk carries its license.
+    let inner_copying = extract_dir
+        .join(ARIA2C_WIN64_ZIP_INNER_DIR)
+        .join("COPYING");
+    if inner_copying.is_file() {
+        let _ = std::fs::copy(&inner_copying, bin_dir.join("COPYING"));
+    }
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    log.push(format!(
+        "[ARIA2C-SETUP] installed {}",
+        dest.to_string_lossy()
+    ));
+    if dest.is_file() {
+        Ok(dest)
+    } else {
+        Err("aria2c.exe install did not land in the managed bin dir.".to_string())
+    }
+}
+
+/// Resolve aria2c, downloading it on first use when missing.
+/// 06/12/2026 — 1.0.8.12 (Ken order "tu tai khi dung lan dau"): the user
+/// never installs anything by hand — the first torrent triggers this, then
+/// the torrent runs. Returns (path, how it was obtained, setup log lines);
+/// the real task path writes the log lines to convert.log, headless callers
+/// (diagnose flag) keep them in the report instead.
+pub fn ensure_aria2c_available(
+    app: Option<&AppHandle>,
+) -> Result<(PathBuf, Aria2cSetupMethod, Vec<String>), String> {
+    if let Some(p) = find_aria2c() {
+        return Ok((p, Aria2cSetupMethod::AlreadyInstalled, Vec::new()));
+    }
+    let _lock = ARIA2C_SETUP_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    // Another task may have installed it while we waited for the lock.
+    if let Some(p) = find_aria2c() {
+        return Ok((p, Aria2cSetupMethod::AlreadyInstalled, Vec::new()));
+    }
+    let mut log: Vec<String> = Vec::new();
+    #[cfg(windows)]
+    {
+        if let Some(bin_dir) = aria2c_managed_bin_dir() {
+            log.push(format!(
+                "[ARIA2C-SETUP] aria2c not found — downloading official release {ARIA2C_VERSION}"
+            ));
+            match download_aria2c_from_github(&bin_dir, &mut log) {
+                Ok(path) => {
+                    aria2c_setup_log(app, &log);
+                    return Ok((path, Aria2cSetupMethod::DownloadedGithub, log));
+                }
+                Err(gh_err) => {
+                    log.push(format!(
+                        "[ARIA2C-SETUP] GitHub download failed: {gh_err} — trying winget..."
+                    ));
+                }
+            }
+        }
+        // Winget fallback (also the path when LOCALAPPDATA is unavailable).
+        match install_aria2c_via_winget() {
+            Ok(()) => {
+                if let Some(p) = find_aria2c() {
+                    log.push("[ARIA2C-SETUP] aria2c installed via winget.".to_string());
+                    aria2c_setup_log(app, &log);
+                    return Ok((p, Aria2cSetupMethod::InstalledWinget, log));
+                }
+                log.push(
+                    "[ARIA2C-SETUP] winget reported success but aria2c is still not found."
+                        .to_string(),
+                );
+            }
+            Err(w_err) => {
+                log.push(format!("[ARIA2C-SETUP] winget install failed: {w_err}"));
+            }
+        }
+        aria2c_setup_log(app, &log);
+        return Err(
+            "aria2c is not installed and the automatic install failed. Install it by hand with: winget install --id aria2.aria2 -e (or Settings > Video Downloader > Install aria2c)."
+                .to_string(),
+        );
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = &mut log;
+        Err("aria2c is not installed. Install it with: brew install aria2".to_string())
+    }
 }
 
 fn get_binary_version(path: &Path, arg: &str) -> Option<String> {
@@ -2252,11 +2632,20 @@ pub fn diagnose_torrent_blocking(source: &str, max_secs: u64) -> serde_json::Val
         return report;
     };
     let _ = kind;
-    let Some(aria2c) = find_aria2c() else {
-        report["error"] = serde_json::json!("aria2c not found (winget install --id aria2.aria2 -e)");
-        return report;
+    // 06/12/2026 — 1.0.8.12: the diagnose flag runs the same first-use
+    // path as the real task — a missing aria2c is downloaded (official
+    // GitHub release, then winget), not an instant error. The setup
+    // method is reported so E2E can prove the download happened.
+    let (aria2c, setup_method, setup_log) = match ensure_aria2c_available(None) {
+        Ok(v) => v,
+        Err(e) => {
+            report["error"] = serde_json::json!(e);
+            return report;
+        }
     };
     report["aria2c"] = serde_json::json!(aria2c.to_string_lossy().to_string());
+    report["aria2c_setup"] = serde_json::json!(setup_method.as_str());
+    report["aria2c_setup_log"] = serde_json::json!(setup_log);
 
     let stage_dir = std::env::temp_dir()
         .join("pz_dl")
@@ -3289,12 +3678,6 @@ async fn spawn_torrent_download_task(
     kind: TorrentKind,
 ) -> Result<String, String> {
     let raw_source = request.url.trim().to_string();
-    // 06/12/2026 — 1.0.8.7: torrents bypass yt-dlp entirely; aria2c is
-    // the only engine. It is NOT bundled (GPLv2) — same external-program
-    // rule as the existing find_aria2c() resolve (WinGet/scoop/choco/PATH).
-    let aria2c_bin = find_aria2c().ok_or_else(|| {
-        "aria2c was not found. Torrent & magnet downloads need aria2c — install it with: winget install --id aria2.aria2 -e (or Settings > Video Downloader > Install aria2c).".to_string()
-    })?;
 
     let mut cfg = crate::config::load(&app);
     let target_dir = match request.target_dir.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -3352,6 +3735,56 @@ async fn spawn_torrent_download_task(
         stage: "downloading".to_string(),
         updated_at: current_iso_timestamp(),
     });
+
+    // 06/12/2026 — 1.0.8.12: torrents bypass yt-dlp entirely; aria2c is
+    // the only engine. It is NOT bundled (GPLv2) — but the user never
+    // installs it by hand either: on first use the app downloads the
+    // official release into the managed bin dir (ensure_aria2c_available),
+    // falling back to winget. The task row already exists above, so the
+    // download shows as a stage on it instead of a bare error.
+    let aria2c_bin = match find_aria2c() {
+        Some(p) => p,
+        None => {
+            crate::task_queue::update_task_progress(
+                &app,
+                &task_id,
+                &display_name,
+                0.0,
+                "0 KiB/s",
+                "--:--",
+                "Đang tải aria2c (lần đầu dùng)…",
+            );
+            let _ = app.emit(
+                "video-download-progress",
+                VideoDownloadProgressEvent {
+                    task_id: task_id.clone(),
+                    url: raw_source.clone(),
+                    status: "downloading".to_string(),
+                    percent: 0.0,
+                    speed: "0 KiB/s".to_string(),
+                    eta: "--:--".to_string(),
+                    downloaded_bytes: 0,
+                    total_bytes: 0,
+                    title: display_name.clone(),
+                    stage: "Đang tải aria2c (lần đầu dùng)…".to_string(),
+                },
+            );
+            match ensure_aria2c_available(Some(&app)) {
+                Ok((p, _method, _log)) => p,
+                Err(msg) => {
+                    crate::task_queue::set_task_status(&app, &task_id, "failed");
+                    let _ = app.emit(
+                        "video-download-error",
+                        serde_json::json!({
+                            "task_id": task_id,
+                            "error": msg
+                        }),
+                    );
+                    return Err(msg);
+                }
+            }
+        }
+    };
 
     let cli_args = build_aria2c_torrent_args(&raw_source, &stage_dir);
     // Log the exact command so a failed torrent can be re-run by hand from
@@ -5418,6 +5851,73 @@ mod tests {
         assert_eq!(
             classify_platform("https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
             "youtube"
+        );
+    }
+
+    // ------------------------------------------------------------------
+    // aria2c auto-download on first torrent use — 06/12/2026, 1.0.8.12
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn test_aria2c_github_release_constants() {
+        // Pinned official release — never "latest", never a mirror.
+        assert_eq!(ARIA2C_VERSION, "1.37.0");
+        assert!(ARIA2C_WIN64_ZIP_URL.starts_with(
+            "https://github.com/aria2/aria2/releases/download/release-1.37.0/"
+        ));
+        assert_eq!(ARIA2C_WIN64_ZIP_NAME, "aria2-1.37.0-win-64bit-build1.zip");
+        assert!(ARIA2C_WIN64_ZIP_URL.ends_with(ARIA2C_WIN64_ZIP_NAME));
+        assert_eq!(
+            ARIA2C_WIN64_ZIP_INNER_DIR,
+            "aria2-1.37.0-win-64bit-build1"
+        );
+        assert_eq!(
+            aria2c_zip_inner_exe_relpath(),
+            "aria2-1.37.0-win-64bit-build1/aria2c.exe"
+        );
+        assert_eq!(aria2c_expected_version_line(), "aria2 version 1.37.0");
+    }
+
+    #[test]
+    fn test_aria2c_version_ok() {
+        assert!(aria2c_version_ok("aria2 version 1.37.0"));
+        assert!(aria2c_version_ok("aria2 version 1.37.0\n"));
+        assert!(!aria2c_version_ok("aria2 version 1.36.0"));
+        assert!(!aria2c_version_ok("aria2 version 1.37.0 (extra)"));
+        assert!(!aria2c_version_ok(""));
+    }
+
+    #[test]
+    fn test_aria2c_managed_bin_dir_in() {
+        // Same dir as the PhantomJS runtime copy:
+        // %LOCALAPPDATA%\Pizza Converter\bin.
+        let base = std::env::temp_dir().join("pizza_test_aria2c_managed");
+        assert_eq!(
+            aria2c_managed_bin_dir_in(&base),
+            base.join("Pizza Converter").join("bin")
+        );
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn test_aria2c_managed_bin_path() {
+        let real = aria2c_managed_bin_path().expect("LOCALAPPDATA exists on Windows");
+        assert!(real.ends_with(Path::new(r"Pizza Converter\bin\aria2c.exe")));
+    }
+
+    #[test]
+    fn test_aria2c_setup_method_labels() {
+        assert_eq!(
+            Aria2cSetupMethod::AlreadyInstalled.as_str(),
+            "already-installed"
+        );
+        assert_eq!(
+            Aria2cSetupMethod::DownloadedGithub.as_str(),
+            "downloaded-github"
+        );
+        assert_eq!(
+            Aria2cSetupMethod::InstalledWinget.as_str(),
+            "installed-winget"
         );
     }
 }

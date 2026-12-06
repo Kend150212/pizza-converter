@@ -2,6 +2,14 @@
 
 All notable changes to Pizza Converter. Format: date, what changed, why (short).
 
+## [1.0.8.12] - 2026-12-06
+
+### Added
+- aria2c auto-download on first torrent use (Ken order 06/12/2026, "tu tai khi dung lan dau" — Ken picked auto-download over bundling aria2c). The first torrent/magnet download on a machine without aria2c now fetches it by itself: the app downloads the OFFICIAL aria2 Windows 64-bit release zip (pinned 1.37.0, `aria2-1.37.0-win-64bit-build1.zip`, 2,475,379 bytes, verified live 06/12/2026 via the GitHub API) from github.com/aria2/aria2 over HTTPS, verifies it (download size sanity + zip layout + `aria2c.exe --version` reports exactly "aria2 version 1.37.0"), extracts it with the inbox `tar.exe` (PowerShell Expand-Archive fallback) into the app-managed helper dir `%LOCALAPPDATA%\Pizza Converter\bin\` — the same dir the PhantomJS runtime copy lives in, because a child process can execute from there (it cannot execute from inside `C:\Program Files\WindowsApps\`, proven 30/11/2026) — and copies the GPLv2 COPYING text from the zip next to it. `find_aria2c()` prefers this managed copy over system installs (it is the exact version the app verified). While downloading, the task row shows the stage "Đang tải aria2c (lần đầu dùng)…" and the torrent starts automatically when the download finishes. If the GitHub download fails, the fallback is the existing winget install (`winget install --id aria2.aria2 -e`); if both fail, the torrent fails plainly with the manual winget command — the job never hangs and the app never crashes. No admin rights needed. The diagnose flag `--pizza-diagnose-torrent` runs the same first-use path and reports `aria2c_setup` (`already-installed` / `downloaded-github` / `installed-winget`) + `aria2c_setup_log`. aria2c is still NEVER bundled in the MSIX (GPLv2) — the app only downloads it at runtime from the official source, and distributes no GPL code.
+
+### Tests
+- New `tests/test_aria2c_autodownload.py` (Tier 5): Python mirror of the release constants (pinned official URL, zip name, inner dir, 2,475,379 bytes), version check, managed bin path, setup-method labels, plus Rust wiring checks (ensure/download/winget functions exist, official GitHub source only, managed copy preferred inside find_aria2c() before WinGet, curl --fail + size sanity + tar.exe/Expand-Archive + zip layout + --version verification, COPYING kept, winget fallback + plain failure message, torrent task calls ensure with the first-use stage, old hard "aria2c was not found" error gone, diagnose flag reports aria2c_setup). Rust unit tests in `video_downloader.rs` (+5): release constants, version check, managed bin dir/path, setup-method labels. Full suite: Python 233/233, Rust src-tauri 91/91.
+
 ## [1.0.8.11] - 2026-12-06
 
 ### Added
