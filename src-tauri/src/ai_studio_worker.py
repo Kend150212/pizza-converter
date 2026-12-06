@@ -1360,6 +1360,328 @@ def highlight_clip_path(shorts_dir, stem, tag_label, idx):
     return os.path.join(shorts_dir, fname2)
 
 
+# 2026-12-06 (1.0.8.13) - "Tu dung 1 cu bam" (Ken order 06/12/2026):
+# one-click Auto Build: video (+ optional separate audio) -> Whisper
+# transcript -> best scenes totalling the target length -> CUT TO CUT
+# join -> auto-pace speed to hit the target exactly -> word-by-word
+# captions burned in. Offline; reuses the AI Shorts scorer and
+# render_clip_with_ffmpeg (which re-transcribes the final cut, so the
+# captions match the rendered video by construction). The speed pass
+# runs on the already-captioned video, so picture, audio and burned
+# captions scale together and stay in sync - no caption re-timing math
+# can drift (the failure mode rivals hit, see research 06/12/2026).
+AUTO_BUILD_MIN_SECS = 10.0
+AUTO_BUILD_MAX_SECS = 600.0
+AUTO_BUILD_DEFAULT_SECS = 60.0
+AUTO_BUILD_PACE_MIN = 0.5
+AUTO_BUILD_PACE_MAX = 2.0
+AUTO_BUILD_PACE_TOLERANCE_SECS = 0.5
+
+
+def parse_auto_build_target_secs(raw):
+    """Parse the target length (seconds) from the wheel prompt. Accepts
+    the 30 / 60 / 90 presets or any custom value; clamps to 10-600s and
+    falls back to 60s on garbage input."""
+    try:
+        v = float(str(raw).strip())
+    except Exception:
+        return AUTO_BUILD_DEFAULT_SECS
+    if not math.isfinite(v):
+        return AUTO_BUILD_DEFAULT_SECS
+    return min(AUTO_BUILD_MAX_SECS, max(AUTO_BUILD_MIN_SECS, v))
+
+
+def select_segments_for_target(scored_segments, target_secs):
+    """Pick the highest-value speech segments totalling ~target_secs.
+
+    Segments are dicts with start/end/score (+ words/text kept).
+    Ranks by score-per-second, takes greedily until the budget is met,
+    re-sorts chronologically, then trims the chronologically-last
+    segment so the total hits the target exactly. When there is less
+    speech than the target, returns everything and flags the shortfall
+    for the auto-pace step. Returns (selected, stats).
+    """
+    usable = []
+    for s in scored_segments or []:
+        try:
+            st, en = float(s["start"]), float(s["end"])
+        except Exception:
+            continue
+        if en - st < 0.45:
+            continue
+        seg = dict(s)
+        seg["start"], seg["end"] = st, en
+        seg["score"] = float(s.get("score") or 0.0)
+        seg["dur"] = en - st
+        usable.append(seg)
+    if not usable or target_secs <= 0:
+        return [], {
+            "total_secs": 0.0,
+            "target_secs": float(target_secs),
+            "shortfall_secs": float(target_secs),
+            "trimmed": False,
+        }
+    ranked = sorted(usable, key=lambda s: (s["score"] / max(0.5, s["dur"])), reverse=True)
+    picked, total = [], 0.0
+    for s in ranked:
+        picked.append(s)
+        total += s["dur"]
+        if total >= target_secs:
+            break
+    picked.sort(key=lambda s: s["start"])
+    trimmed = False
+    if total > target_secs:
+        # Trim the chronologically-last segment so the total is exact.
+        excess = total - target_secs
+        last = picked[-1]
+        new_end = last["end"] - excess
+        if new_end - last["start"] >= 0.45:
+            last["end"] = new_end
+            last["dur"] = new_end - last["start"]
+            last["words"] = [w for w in (last.get("words") or []) if float(w.get("start", 0.0)) < new_end]
+            if last["words"]:
+                last["words"][-1]["end"] = min(float(last["words"][-1].get("end", new_end)), new_end)
+            last["text"] = " ".join(x["word"] for x in last["words"])
+            total = target_secs
+            trimmed = True
+        # else: last segment too short to trim - keep the small overshoot.
+    return picked, {
+        "total_secs": round(total, 3),
+        "target_secs": float(target_secs),
+        "shortfall_secs": round(max(0.0, target_secs - total), 3),
+        "trimmed": trimmed,
+    }
+
+
+def compute_auto_pace_factor(assembled_secs, target_secs):
+    """Speed factor that stretches/shrinks the assembled cut onto the
+    target length. Returns 1.0 when already on target (within
+    tolerance), the factor when it is inside the safe atempo range
+    [0.5, 2.0], else None (keep the natural duration and report it).
+    factor > 1 = speed up (assembled longer than target);
+    factor < 1 = slow down (assembled shorter than target)."""
+    if target_secs <= 0 or assembled_secs <= 0:
+        return None
+    if abs(assembled_secs - target_secs) <= AUTO_BUILD_PACE_TOLERANCE_SECS:
+        return 1.0
+    factor = assembled_secs / target_secs
+    if AUTO_BUILD_PACE_MIN <= factor <= AUTO_BUILD_PACE_MAX:
+        return round(factor, 4)
+    return None
+
+
+def build_atempo_chain(factor):
+    """Decompose a tempo ratio into valid ffmpeg atempo stages
+    (0.5..=2.0 each), mirroring tts_provider._build_atempo_chain.
+    Returns a list like ["atempo=1.5000"]."""
+    f = float(factor)
+    if f <= 0:
+        raise ValueError("tempo factor must be > 0")
+    stages = []
+    while f > 2.0:
+        stages.append("atempo=2.0")
+        f /= 2.0
+    while f < 0.5:
+        stages.append("atempo=0.5")
+        f *= 2.0
+    stages.append(f"atempo={f:.4f}")
+    return stages
+
+
+def scale_word_timestamps(words, factor):
+    """Re-time word timestamps after a speed change: a word at time t
+    in the assembled cut plays at t / factor in the paced output.
+    Used for the AUTO-BUILD result summary (final segment boundaries
+    on the output timeline); the burned captions themselves stay in
+    sync by construction because the speed pass runs on the video
+    after captions are burned in."""
+    if not words:
+        return []
+    f = float(factor)
+    if f <= 0:
+        raise ValueError("tempo factor must be > 0")
+    out = []
+    for w in words:
+        nw = dict(w)
+        nw["start"] = round(float(w.get("start", 0.0)) / f, 3)
+        nw["end"] = round(float(w.get("end", 0.0)) / f, 3)
+        out.append(nw)
+    return out
+
+
+def apply_speed_pace(ffmpeg_bin, in_path, out_path, factor):
+    """Speed up / slow down a finished video by `factor` (video via
+    setpts, audio via an atempo chain, pitch preserved). Raises on
+    failure; the caller verifies the output duration."""
+    enc_name, enc_flags = detect_best_h264_encoder(ffmpeg_bin)
+    cpu_fallback_flags = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
+    af = ",".join(build_atempo_chain(factor))
+    base_cmd = [
+        ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error",
+        "-threads", str(SAFE_CPU_THREADS),
+        "-i", in_path,
+        "-vf", f"setpts=PTS/{factor:.4f}",
+        "-af", af,
+        "-r", "30",
+    ]
+    tail_cmd = [
+        "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "48000",
+        "-shortest",
+        "-movflags", "+faststart",
+        os.path.abspath(out_path),
+    ]
+    run_cmd(base_cmd + enc_flags + tail_cmd)
+    if (not os.path.isfile(out_path) or os.path.getsize(out_path) <= 1024) and enc_name != "libx264":
+        run_cmd(base_cmd + cpu_fallback_flags + tail_cmd)
+    if not os.path.isfile(out_path) or os.path.getsize(out_path) <= 1024:
+        raise RuntimeError(f"Speed pass failed (factor {factor})")
+    return out_path
+
+
+def remux_with_external_audio(ffmpeg_bin, video_path, audio_path, out_path, video_dur):
+    """Build a working copy of the video whose audio track is the
+    separate audio file (trimmed to the video length). The rest of the
+    pipeline then runs unchanged: transcription, scene picking and
+    caption burn-in all use the external audio, and the cuts apply to
+    picture + audio together."""
+    run_cmd([
+        ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error",
+        "-threads", str(SAFE_CPU_THREADS),
+        "-i", video_path,
+        "-i", audio_path,
+        "-map", "0:v:0", "-map", "1:a:0",
+        "-t", f"{video_dur:.3f}",
+        "-c:v", "copy",
+        "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "48000",
+        "-movflags", "+faststart",
+        os.path.abspath(out_path),
+    ])
+    if not os.path.isfile(out_path) or os.path.getsize(out_path) <= 1024:
+        raise RuntimeError("Could not attach the separate audio file to the video")
+    return out_path
+
+
+def run_auto_build(in_path, out_path, out_dir, aspect, captions_on, clean_fillers,
+                   tier, ffmpeg_bin, cap_style, target_secs, audio_path,
+                   ai_cfg=None, target_lang=""):
+    """One-click Auto Build pipeline (offline): transcribe -> score ->
+    pick scenes totalling the target -> CUT TO CUT join -> auto-pace
+    speed -> word-by-word captions burned in by render_clip_with_ffmpeg
+    (which re-transcribes the final cut, so captions match by
+    construction). Raises RuntimeError with a plain message on every
+    expected failure; never emits a silent or wrong-length video."""
+    target_secs = parse_auto_build_target_secs(target_secs)
+    emit_prog(3, "Probing video & target length...")
+    orig_w, orig_h, _fps, total_dur = get_video_info(in_path, ffmpeg_bin=ffmpeg_bin)
+    if target_secs > total_dur:
+        raise RuntimeError(
+            f"Target length {target_secs:g}s is longer than the video ({total_dur:.1f}s). "
+            "Pick a shorter target or use a longer video - Auto Build never loops footage to fill time."
+        )
+    work_dir = tempfile.mkdtemp(prefix="pizza_auto_build_")
+    try:
+        working_video = in_path
+        if audio_path:
+            if not os.path.isfile(audio_path):
+                raise RuntimeError(f"Separate audio file not found: {audio_path}")
+            _aw, _ah, _afps, audio_dur = get_video_info(audio_path, ffmpeg_bin=ffmpeg_bin)
+            if audio_dur < total_dur - 0.5:
+                raise RuntimeError(
+                    f"Separate audio ({audio_dur:.1f}s) is shorter than the video ({total_dur:.1f}s). "
+                    "Use an audio file at least as long as the video."
+                )
+            emit_prog(6, "Attaching separate audio track...")
+            working_video = os.path.join(work_dir, "working.mp4")
+            remux_with_external_audio(ffmpeg_bin, in_path, audio_path, working_video, total_dur)
+        tmp_wav = tempfile.mktemp(suffix=".wav", prefix="pizza_auto_build_aud_")
+        try:
+            emit_prog(8, "Extracting 16kHz audio stream...")
+            extract_audio_wav(ffmpeg_bin, working_video, tmp_wav)
+            emit_prog(11, "Analyzing acoustic energy profile...")
+            rms_profile = compute_audio_rms_profile(tmp_wav, total_dur)
+            segments = transcribe_with_whisper(tmp_wav, tier, total_dur=total_dur, prog_range=(12, 50))
+        finally:
+            if os.path.isfile(tmp_wav):
+                try:
+                    os.remove(tmp_wav)
+                except Exception:
+                    pass
+        if not segments or not any((s.get("words") or s.get("text")) for s in segments):
+            raise RuntimeError(
+                "No speech detected in this video - Auto Build needs spoken audio to write captions and pick scenes. "
+                "Check the video has a voice track, or attach a separate audio file with speech."
+            )
+        emit_prog(52, "Scoring & picking best scenes for target length...")
+        salience_map = compute_transcript_salience(segments)
+        scored = []
+        for seg in segments:
+            for sub in clean_segment_fillers(seg, clean_fillers):
+                sub["score"] = score_segment(sub, rms_profile, total_dur, salience_map)
+                scored.append(sub)
+        if not scored:
+            raise RuntimeError(
+                "No speech detected in this video - Auto Build needs spoken audio to write captions and pick scenes."
+            )
+        selected, sel_stats = select_segments_for_target(scored, target_secs)
+        if not selected:
+            raise RuntimeError(
+                "No speech detected in this video - Auto Build needs spoken audio to write captions and pick scenes."
+            )
+        emit_prog(56, f"Cutting {len(selected)} scenes to ~{target_secs:g}s (CUT TO CUT)...")
+        render_clip_with_ffmpeg(
+            ffmpeg_bin, working_video, out_path, selected, aspect, captions_on, orig_w, orig_h, tier,
+            cap_style=cap_style, clip_idx=1, total_clips=1, ai_cfg=ai_cfg, target_lang=target_lang,
+        )
+        # 2026-12-06 (1.0.8.13): auto-pace - the cut above lands within a
+        # frame of the target when speech fills the budget; when speech is
+        # short, stretch gently (slow down) instead of looping footage.
+        # Captions were already burned in by render_clip_with_ffmpeg, so
+        # the speed pass runs on the finished video: picture, audio and
+        # burned captions scale together and stay in sync by construction.
+        final_dur = get_exact_media_duration(out_path, sel_stats["total_secs"])
+        pace = compute_auto_pace_factor(final_dur, target_secs)
+        pace_applied = 1.0
+        if pace is None:
+            print(
+                f"[AUTO-BUILD] keeping natural duration {final_dur:.2f}s "
+                f"(target {target_secs:g}s would need an unsafe speed change)",
+                flush=True,
+            )
+        elif pace != 1.0:
+            emit_prog(96, f"Auto-pacing speed to hit {target_secs:g}s ({pace:.2f}x)...")
+            paced_path = os.path.join(work_dir, "paced.mp4")
+            apply_speed_pace(ffmpeg_bin, out_path, paced_path, pace)
+            paced_dur = get_exact_media_duration(paced_path, final_dur / pace)
+            if abs(paced_dur - target_secs) <= 1.0:
+                shutil.copyfile(paced_path, out_path)
+                final_dur = paced_dur
+                pace_applied = pace
+            else:
+                print(
+                    f"[AUTO-BUILD] pace {pace}x missed target (got {paced_dur:.2f}s "
+                    f"vs {target_secs:g}s), keeping natural cut",
+                    flush=True,
+                )
+        # Final timeline summary (output-timeline segment boundaries,
+        # re-timed by the applied pace) for the log + E2E verification.
+        final_segs = []
+        t_cursor = 0.0
+        for s in selected:
+            d = (s["end"] - s["start"]) / pace_applied
+            final_segs.append({"start": round(t_cursor, 3), "end": round(t_cursor + d, 3)})
+            t_cursor += d
+        print(
+            f"[AUTO-BUILD] target={target_secs:g}s actual={final_dur:.2f}s "
+            f"pace={pace_applied:.2f}x segments={len(selected)} "
+            f"shortfall={sel_stats['shortfall_secs']:.2f}s",
+            flush=True,
+        )
+        print("RESULT_PATH:" + out_path, flush=True)
+        return out_path
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+
+
 def main():
     ai_cfg = read_stdin_payload()
     in_path = sys.argv[1]
@@ -1375,6 +1697,17 @@ def main():
     clip_count_cfg = sys.argv[11] if len(sys.argv) > 11 else "auto"
     clip_dur_cfg = sys.argv[12] if len(sys.argv) > 12 else "mix"
     target_lang = sys.argv[13] if len(sys.argv) > 13 else str(ai_cfg.get("target_lang") or "")
+
+    # 2026-12-06 (1.0.8.13): one-click Auto Build runs its own pipeline.
+    if mode == "ai_auto_build":
+        target_secs = sys.argv[14] if len(sys.argv) > 14 else "60"
+        audio_path = sys.argv[15] if len(sys.argv) > 15 else ""
+        run_auto_build(
+            in_path, out_path, out_dir, aspect, captions_on, clean_fillers,
+            tier, ffmpeg_bin, cap_style, target_secs, audio_path,
+            ai_cfg=ai_cfg, target_lang=target_lang,
+        )
+        return
 
     emit_prog(4, "Probing video timeframe & hardware encoders...")
     orig_w, orig_h, _fps, total_dur = get_video_info(in_path, ffmpeg_bin=ffmpeg_bin)

@@ -607,6 +607,120 @@ pub fn run_ai_video_studio(
     }
 }
 
+/// One-click Auto Build (1.0.8.13, Ken order 06/12/2026): video (+ optional
+/// separate audio) -> Whisper transcript -> best scenes totalling the
+/// target length -> CUT TO CUT -> auto-pace speed -> word-by-word captions.
+/// Offline; reuses ai_studio_worker.py ("ai_auto_build" mode). The extra
+/// argv slots (target seconds, audio path) are appended after the 13 args
+/// run_ai_video_studio already passes; older modes ignore them.
+pub fn run_ai_auto_build_task(
+    app: &tauri::AppHandle,
+    input: &Path,
+    audio: Option<&Path>,
+    target_secs: f64,
+) -> Result<String, String> {
+    let cfg = crate::config::load(app);
+    let ffmpeg_bin = convertx_engine::av::find_ffmpeg()
+        .ok_or_else(|| "FFmpeg not found".to_string())?;
+
+    let stem = input
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("video");
+    // 2026-12-06 (1.0.8.13): same 240-char guard as AI Shorts (1.0.8.6).
+    let stem = shorten_generated_stem(
+        input.parent().unwrap_or_else(|| Path::new(".")),
+        stem,
+        "autobuild",
+        "mp4",
+    );
+    let file_label = input
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(stem.as_str());
+    let fake_in = input.with_file_name(format!("{stem}_autobuild.mp4"));
+    let primary_out = crate::config::resolve_output(app, &fake_in, "mp4");
+    let out_dir = primary_out
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .to_path_buf();
+
+    let script = include_str!("ai_studio_worker.py");
+    let in_s = input.to_string_lossy().into_owned();
+    let out_s = primary_out.to_string_lossy().into_owned();
+    let out_dir_s = out_dir.to_string_lossy().into_owned();
+    let ffmpeg_s = ffmpeg_bin.to_string_lossy().into_owned();
+    let aspect_s = cfg.ai_aspect.clone();
+    let captions_s = if cfg.ai_captions { "1" } else { "0" };
+    let fillers_s = if cfg.ai_clean_fillers { "1" } else { "0" };
+    let tier_s = cfg.ai_tier.clone();
+    let cap_style_s = cfg.ai_cap_style.clone();
+    let clip_count_s = cfg.ai_clip_count.clone();
+    let clip_dur_s = cfg.ai_clip_duration.clone();
+    let cap_lang_s = match cfg.ai_cap_lang.as_str() {
+        "vi" => "vi".to_string(),
+        "en" => "en".to_string(),
+        "custom" => cfg.ai_custom_lang_code.clone(),
+        _ => String::new(),
+    };
+    let target_s = format!("{target_secs}");
+    let audio_s = audio
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
+
+    run_python_streaming_with_ai(
+        app,
+        "ai_auto_build",
+        file_label,
+        Some("ai_highlight"),
+        script,
+        &[
+            &in_s,
+            &out_s,
+            &out_dir_s,
+            "ai_auto_build",
+            &aspect_s,
+            captions_s,
+            fillers_s,
+            &tier_s,
+            &ffmpeg_s,
+            &cap_style_s,
+            &clip_count_s,
+            &clip_dur_s,
+            &cap_lang_s,
+            &target_s,
+            &audio_s,
+        ],
+    )
+    .map_err(|e| {
+        if e == "STOPPED_BY_USER" {
+            e
+        } else {
+            format!("Auto Build Engine error: {e}")
+        }
+    })?;
+
+    if primary_out.is_file() {
+        Ok(out_s)
+    } else {
+        Err("Auto Build finished but output file was not found".into())
+    }
+}
+
+/// Parse "ai_auto_build:<secs>" target ids from the radial wheel.
+/// Returns the target length in seconds, clamped to 10-600s (60s default).
+pub fn parse_auto_build_target(target: &str) -> f64 {
+    let secs = target
+        .split(':')
+        .nth(1)
+        .and_then(|s| s.parse::<f64>().ok())
+        .unwrap_or(60.0);
+    if !secs.is_finite() {
+        return 60.0;
+    }
+    secs.clamp(10.0, 600.0)
+}
+
 /// Merge 2 or more videos in the exact order selected by the user.
 pub fn merge_videos(app: &tauri::AppHandle, inputs: &[PathBuf]) -> Result<String, String> {
     if inputs.len() < 2 {
@@ -5794,5 +5908,20 @@ mod tests {
         assert!(short.chars().all(|c| c == 'A'));
         let full = parent.join(format!("{short}_short_01.mp4"));
         assert!(full.to_string_lossy().len() <= 240);
+    }
+
+    #[test]
+    fn parse_auto_build_target_reads_seconds() {
+        assert_eq!(parse_auto_build_target("ai_auto_build:30"), 30.0);
+        assert_eq!(parse_auto_build_target("ai_auto_build:60"), 60.0);
+        assert_eq!(parse_auto_build_target("ai_auto_build:90"), 90.0);
+    }
+
+    #[test]
+    fn parse_auto_build_target_clamps_and_defaults() {
+        assert_eq!(parse_auto_build_target("ai_auto_build"), 60.0);
+        assert_eq!(parse_auto_build_target("ai_auto_build:5"), 10.0);
+        assert_eq!(parse_auto_build_target("ai_auto_build:900"), 600.0);
+        assert_eq!(parse_auto_build_target("ai_auto_build:abc"), 60.0);
     }
 }

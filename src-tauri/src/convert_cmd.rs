@@ -1408,6 +1408,60 @@ pub fn convert_any_cmd(
         return Ok(joined);
     }
 
+    // Special case (1.0.8.13, Ken order 06/12/2026): one-click Auto Build.
+    // Target ids look like "ai_auto_build:<secs>"; inputs[0] is the video
+    // and inputs[1] (when present and an audio file) is the separate
+    // audio track. Pro-gated above by the "ai_" prefix, like AI Shorts.
+    if target.starts_with("ai_auto_build") {
+        let secs = crate::ai_studio::parse_auto_build_target(&target);
+        let video = &in_paths[0];
+        let audio = in_paths.get(1).filter(|p| {
+            matches!(
+                p.extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase()
+                    .as_str(),
+                "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" | "wma" | "opus" | "aiff" | "aif"
+            )
+        });
+        match crate::ai_studio::run_ai_auto_build_task(
+            &app,
+            video,
+            audio.map(|p| p.as_path()),
+            secs,
+        ) {
+            Ok(res) => {
+                append_convert_log(
+                    &app,
+                    &format!("OK inputs={inputs:?} target={target} -> {res}"),
+                );
+                crate::radial_model::track_usage(&app, &inputs[0], "ai_auto_build");
+                crate::radial_model::record_history(&app, &inputs[0], &res, "ai_auto_build");
+                emit_progress(
+                    &app,
+                    "done",
+                    total,
+                    total,
+                    100,
+                    "Auto Build complete",
+                    &target,
+                    None,
+                    Some(&res),
+                );
+                return Ok(res);
+            }
+            Err(err) => {
+                append_convert_log(
+                    &app,
+                    &format!("ERR inputs={inputs:?} target={target} :: {err}"),
+                );
+                emit_progress(&app, "error", 0, total, 0, "", &target, Some(&err), None);
+                return Err(err);
+            }
+        }
+    }
+
     // General single or multi-file batch conversion across all selected inputs.
     let mut all_outputs: Vec<String> = Vec::new();
     for (idx, item_path) in in_paths.iter().enumerate() {

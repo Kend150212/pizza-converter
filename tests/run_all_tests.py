@@ -53,6 +53,11 @@ from test_torrent_downloader import (
     TestTorrentFrontendWiring, TestTorrentQuickDownloadNode,
 )
 # 06/12/2026 - aria2c auto-download on first torrent use (Ken order: "tu tai khi dung lan dau").
+# 06/12/2026 - One-click Auto Build (Ken order: "Lam luong tu dung 1 cu bam").
+from test_auto_build import (
+    TestSelectSegmentsForTarget, TestAutoPaceFactor, TestBuildAtempoChain,
+    TestScaleWordTimestamps, TestParseAutoBuildTargetSecs, TestAutoBuildWiring,
+)
 from test_aria2c_autodownload import (
     TestAria2cReleaseConstantsMirror, TestAria2cVersionOkMirror,
     TestAria2cManagedBinMirror, TestAria2cAutodownloadRustWiring,
@@ -79,7 +84,9 @@ def run_suite(tiers=None, verbose=False, json_output=False):
                 TestClassifyAria2cErrorMirror, TestTorrentRustWiring,
                 TestTorrentFrontendWiring, TestTorrentQuickDownloadNode,
                 TestAria2cReleaseConstantsMirror, TestAria2cVersionOkMirror,
-                TestAria2cManagedBinMirror, TestAria2cAutodownloadRustWiring):
+                TestAria2cManagedBinMirror, TestAria2cAutodownloadRustWiring,
+                TestSelectSegmentsForTarget, TestAutoPaceFactor, TestBuildAtempoChain,
+                TestScaleWordTimestamps, TestParseAutoBuildTargetSecs, TestAutoBuildWiring):
         tier5_suite.addTests(loader.loadTestsFromTestCase(_tc))
 
     tier_map = {
