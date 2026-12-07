@@ -245,7 +245,7 @@ pub fn supported_targets(input: String) -> Vec<String> {
             "dub_vc_auto", "dub_vc_active", "dub_vc_male", "dub_vc_female", "dub_vc_andrew", "dub_vc_ava", "dub_vc_namminh", "dub_vc_hoaimy", "dub_vc_cloned",
             "ai_review", "rev_pin_1", "rev_pin_2", "rev_pin_3", "rev_pin_4", "rev_pin_5", "rev_custom",
             "rev_vc_auto", "rev_vc_active", "rev_vc_andrew", "rev_vc_ava", "rev_vc_brian", "rev_vc_emma", "rev_vc_namminh", "rev_vc_hoaimy", "rev_vc_cloned",
-            "ai_audiogram", "ag_daily_cafe", "ag_vinyl_vibes", "ag_after_dark", "ag_studio_pulse", "ag_sunset_drive", "ag_neon_city", "ag_forest_calm", "ag_ocean_wave", "ag_golden_hour",
+            "ai_audiogram", "ag_daily_cafe", "ag_vinyl_vibes", "ag_after_dark", "ag_studio_pulse", "ag_sunset_drive", "ag_neon_city", "ag_forest_calm", "ag_ocean_wave", "ag_golden_hour", "ag_retro_radio", "ag_stage_live", "ag_news_desk", "ag_storybook_kids", "ag_chefs_table",
             "merge_video", "ai_back",
         ]);
     }

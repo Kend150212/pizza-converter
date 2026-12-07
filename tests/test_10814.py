@@ -108,7 +108,8 @@ class TestAudiogramTemplatesWiring(unittest.TestCase):
         html = read(os.path.join(SRC, "settings.html"))
         for t in ALL_TPLS:
             self.assertIn(f'data-tpl="{t}"', html, f"no template card for {t}")
-        self.assertIn("9 templates", html)
+        # 07/12/2026 (1.0.8.15): 5 more templates added - the count text now says 14.
+        self.assertIn("14 templates", html)
         js = read(os.path.join(SRC, "settings.js"))
         for t in NEW_TPLS:
             self.assertIn(f"{t}: {{ cls: 'ag-art-", js, f"artMap missing {t}")

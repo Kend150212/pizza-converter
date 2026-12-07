@@ -29,6 +29,15 @@ if (Test-Path "tools\phantomjs.exe") {
     Write-Warning "tools\phantomjs.exe not found - iQIYI downloads will fail with 'PhantomJS not found'"
 }
 
+# 2c. Bundle Audiogram AI backgrounds (07/12/2026 - 1.0.8.15): 5 AI photos for the new templates.
+if (Test-Path "src-tauri\resources\audiogram-bg") {
+    New-Item -ItemType Directory -Force -Path "$StageDir\resources\audiogram-bg" | Out-Null
+    Copy-Item "src-tauri\resources\audiogram-bg\*.jpg" -Destination "$StageDir\resources\audiogram-bg\" -Force
+    Write-Host "Bundled Audiogram AI backgrounds into MSIX stage"
+} else {
+    Write-Warning "src-tauri\resources\audiogram-bg not found - new audiogram templates will fall back to gradients"
+}
+
 # 3. Generate exact Microsoft Store required logo sizes from src-tauri\icons\128x128.png
 $pyScript = @"
 from PIL import Image

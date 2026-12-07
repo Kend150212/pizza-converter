@@ -67,6 +67,11 @@ from test_10814 import (
     TestVoiceApiRemoved, TestAudiogramTemplatesWiring,
     TestAudiogramCanvasRenders, TestSmartCutOneClick,
 )
+# 07/12/2026 - 1.0.8.15: Fast render + 5 new audiogram templates with AI backgrounds (Ken order).
+from test_10815 import (
+    TestDetectBestH264Encoder, TestDetectCudaOverlay, TestBuildCudaBurnCmd,
+    TestRenderSpeedWiring, TestAudiogramFourteenWiring, TestAudiogramAIRenders,
+)
 
 def run_suite(tiers=None, verbose=False, json_output=False):
     suite = unittest.TestSuite()
@@ -93,7 +98,9 @@ def run_suite(tiers=None, verbose=False, json_output=False):
                 TestSelectSegmentsForTarget, TestAutoPaceFactor, TestBuildAtempoChain,
                 TestScaleWordTimestamps, TestParseAutoBuildTargetSecs, TestAutoBuildWiring,
                 TestVoiceApiRemoved, TestAudiogramTemplatesWiring,
-                TestAudiogramCanvasRenders, TestSmartCutOneClick):
+                TestAudiogramCanvasRenders, TestSmartCutOneClick,
+                TestDetectBestH264Encoder, TestDetectCudaOverlay, TestBuildCudaBurnCmd,
+                TestRenderSpeedWiring, TestAudiogramFourteenWiring, TestAudiogramAIRenders):
         tier5_suite.addTests(loader.loadTestsFromTestCase(_tc))
 
     tier_map = {

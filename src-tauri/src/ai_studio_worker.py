@@ -65,20 +65,29 @@ if os.name == "nt":
     except Exception:
         pass
 
-_BEST_ENCODER_CACHE = None
+_BEST_ENCODER_CACHE = {}
+_CUDA_OVERLAY_CACHE = None
 
 
-def detect_best_h264_encoder(ffmpeg_bin):
+def detect_best_h264_encoder(ffmpeg_bin, render_speed="balanced"):
     """
     Auto-probe GPU hardware H.264 encoders (NVIDIA NVENC -> AMD AMF -> Intel QSV -> CPU libx264).
     Offloads video encoding to the GPU while keeping CPU cool and responsive.
+    07/12/2026 (1.0.8.15, Ken order - fast render): render_speed="fast"
+    picks the quickest presets (NVENC p1 1-pass no B-frames, AMF speed) with
+    the SAME CQ/CRF as balanced, so quality targets do not move - only speed.
     """
     global _BEST_ENCODER_CACHE
-    if _BEST_ENCODER_CACHE is not None:
-        return _BEST_ENCODER_CACHE
+    render_speed = str(render_speed or "balanced").strip().lower()
+    if render_speed not in ("balanced", "fast"):
+        render_speed = "balanced"
+    cache_key = (ffmpeg_bin, render_speed)
+    if cache_key in _BEST_ENCODER_CACHE:
+        return _BEST_ENCODER_CACHE[cache_key]
+    fast = (render_speed == "fast")
     candidates = [
-        ("h264_nvenc", ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "20", "-pix_fmt", "yuv420p"]),
-        ("h264_amf", ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp", "-qp_i", "20", "-qp_p", "20", "-pix_fmt", "yuv420p"]),
+        ("h264_nvenc", ["-c:v", "h264_nvenc", "-preset", "p1", "-bf", "0", "-cq", "20", "-pix_fmt", "yuv420p"] if fast else ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "20", "-pix_fmt", "yuv420p"]),
+        ("h264_amf", ["-c:v", "h264_amf", "-quality", "speed", "-rc", "cqp", "-qp_i", "20", "-qp_p", "20", "-pix_fmt", "yuv420p"] if fast else ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp", "-qp_i", "20", "-qp_p", "20", "-pix_fmt", "yuv420p"]),
         ("h264_qsv", ["-c:v", "h264_qsv", "-global_quality", "20", "-pix_fmt", "yuv420p"]),
         ("h264_videotoolbox", ["-c:v", "h264_videotoolbox", "-b:v", "6M", "-pix_fmt", "yuv420p"]),
     ]
@@ -92,12 +101,61 @@ def detect_best_h264_encoder(ffmpeg_bin):
                 creationflags=CREATE_NO_WINDOW, timeout=4, check=False
             )
             if r.returncode == 0:
-                _BEST_ENCODER_CACHE = (name, flags)
-                return _BEST_ENCODER_CACHE
+                _BEST_ENCODER_CACHE[cache_key] = (name, flags)
+                return _BEST_ENCODER_CACHE[cache_key]
         except Exception:
             pass
-    _BEST_ENCODER_CACHE = ("libx264", ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"])
-    return _BEST_ENCODER_CACHE
+    _BEST_ENCODER_CACHE[cache_key] = ("libx264", ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"])
+    return _BEST_ENCODER_CACHE[cache_key]
+
+
+def detect_cuda_overlay(ffmpeg_bin):
+    """
+    07/12/2026 (1.0.8.15, Ken order - fast render): probe whether this
+    ffmpeg can keep frames on the GPU for captions - hwupload_cuda +
+    overlay_cuda + h264_nvenc. The lavfi sources decode on CPU and are
+    uploaded, so the probe tests exactly the filter graph the burn
+    path uses. Cached; False on machines without CUDA (e.g. Ken RX 580)
+    so the caller falls back to libass / CPU overlay untouched.
+    """
+    global _CUDA_OVERLAY_CACHE
+    if _CUDA_OVERLAY_CACHE is not None:
+        return _CUDA_OVERLAY_CACHE
+    try:
+        r = subprocess.run(
+            [ffmpeg_bin, "-hide_banner", "-loglevel", "error",
+             "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.1",
+             "-f", "lavfi", "-i", "color=c=white:s=256x256:d=0.1",
+             "-filter_complex", "[0:v]hwupload_cuda[v0];[1:v]format=rgba,hwupload_cuda[v1];[v0][v1]overlay_cuda=0:0[v]",
+             "-map", "[v]", "-c:v", "h264_nvenc", "-preset", "p1",
+             "-frames:v", "1", "-f", "null", "-"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            creationflags=CREATE_NO_WINDOW, timeout=10, check=False
+        )
+        _CUDA_OVERLAY_CACHE = (r.returncode == 0)
+    except Exception:
+        _CUDA_OVERLAY_CACHE = False
+    return _CUDA_OVERLAY_CACHE
+
+
+def build_cuda_burn_cmd(ffmpeg_bin, in_path, concat_file, band_y, threads):
+    """
+    07/12/2026 (1.0.8.15): GPU-resident caption burn - decode on CUDA,
+    overlay the pre-rendered PIL caption texture on the GPU
+    (overlay_cuda), encode NVENC. No libass, no GPU<->CPU roundtrip.
+    Audio is copied; -shortest ends the output at the video length
+    (the concat texture runs ~0.5s longer by construction).
+    """
+    return [
+        ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error",
+        "-progress", "pipe:1", "-nostats",
+        "-threads", str(threads),
+        "-hwaccel", "cuda", "-hwaccel_output_format", "cuda",
+        "-i", in_path,
+        "-f", "concat", "-safe", "0", "-i", concat_file,
+        "-filter_complex", f"[0:v]hwupload_cuda[v0];[1:v]format=rgba,hwupload_cuda[v1];[v0][v1]overlay_cuda=0:{band_y}[v]",
+        "-map", "[v]", "-map", "0:a?", "-shortest",
+    ]
 
 
 def create_smart_whisper_model(model_name):
@@ -1034,7 +1092,11 @@ def render_clip_with_ffmpeg(
     try:
         is_vertical = (aspect != "16:9")
         n_segs = max(1, len(segs))
-        enc_name, enc_flags = detect_best_h264_encoder(ffmpeg_bin)
+        # 07/12/2026 (1.0.8.15): render speed from the stdin payload (default balanced = current presets).
+        render_speed = str(((ai_cfg or {}).get("render_speed") or "balanced")).strip().lower()
+        if render_speed not in ("balanced", "fast"):
+            render_speed = "balanced"
+        enc_name, enc_flags = detect_best_h264_encoder(ffmpeg_bin, render_speed)
         cpu_fallback_flags = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
 
         max_workers = max(2, min(3, SAFE_CPU_THREADS // 4))
@@ -1152,12 +1214,15 @@ def render_clip_with_ffmpeg(
             emit_prog(94, f"Burning {cap_style.upper()} captions ({enc_name.upper()})...")
             flt_chk = subprocess.run([ffmpeg_bin, "-hide_banner", "-filters"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace", creationflags=CREATE_NO_WINDOW, check=False)
             has_sub_flt = (" subtitles " in (flt_chk.stdout or ""))
+            # 07/12/2026 (1.0.8.15): fast mode on NVENC skips libass entirely -
+            # captions are pre-rendered PIL textures overlaid on the GPU.
+            use_cuda_overlay = (render_speed == "fast" and enc_name == "h264_nvenc" and detect_cuda_overlay(ffmpeg_bin))
             sub_tail = [
                 "-c:a", "copy",
                 "-movflags", "+faststart",
                 abs_out_path
             ]
-            if has_sub_flt:
+            if has_sub_flt and not use_cuda_overlay:
                 sub_base = [
                     ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error",
                     "-threads", str(SAFE_CPU_THREADS),
@@ -1181,8 +1246,9 @@ def render_clip_with_ffmpeg(
                         creationflags=CREATE_NO_WINDOW,
                         check=False,
                     )
-            if not os.path.isfile(abs_out_path) or os.path.getsize(abs_out_path) < 1024:
+            if use_cuda_overlay or not os.path.isfile(abs_out_path) or os.path.getsize(abs_out_path) < 1024:
                 # Universal Pillow PNG concat-overlay fallback for macOS FFmpeg builds without libass
+                # (07/12/2026 1.0.8.15: also the texture source for the CUDA overlay path)
                 try:
                     from PIL import Image, ImageDraw, ImageFont
                     band_h = max(140, int(jh * 0.24))
@@ -1268,7 +1334,11 @@ def render_clip_with_ffmpeg(
                         "-filter_complex", f"[0:v][1:v]overlay=0:{band_y}:format=auto:shortest=1[v]",
                         "-map", "[v]", "-map", "0:a?",
                     ]
-                    subprocess.run(pil_base + enc_flags + sub_tail, cwd=tmp_dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=CREATE_NO_WINDOW, check=False)
+                    if use_cuda_overlay:
+                        cuda_base = build_cuda_burn_cmd(ffmpeg_bin, joined_mp4, c_file, band_y, str(SAFE_CPU_THREADS))
+                        subprocess.run(cuda_base + enc_flags + sub_tail, cwd=tmp_dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=CREATE_NO_WINDOW, check=False)
+                    if not os.path.isfile(abs_out_path) or os.path.getsize(abs_out_path) < 1024:
+                        subprocess.run(pil_base + enc_flags + sub_tail, cwd=tmp_dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=CREATE_NO_WINDOW, check=False)
                     if (not os.path.isfile(abs_out_path) or os.path.getsize(abs_out_path) < 1024) and enc_name != "libx264":
                         subprocess.run(pil_base + cpu_fallback_flags + sub_tail, cwd=tmp_dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=CREATE_NO_WINDOW, check=False)
                 except Exception:
@@ -1509,11 +1579,11 @@ def scale_word_timestamps(words, factor):
     return out
 
 
-def apply_speed_pace(ffmpeg_bin, in_path, out_path, factor):
+def apply_speed_pace(ffmpeg_bin, in_path, out_path, factor, render_speed="balanced"):
     """Speed up / slow down a finished video by `factor` (video via
     setpts, audio via an atempo chain, pitch preserved). Raises on
     failure; the caller verifies the output duration."""
-    enc_name, enc_flags = detect_best_h264_encoder(ffmpeg_bin)
+    enc_name, enc_flags = detect_best_h264_encoder(ffmpeg_bin, render_speed)
     cpu_fallback_flags = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
     af = ",".join(build_atempo_chain(factor))
     base_cmd = [
@@ -1571,6 +1641,10 @@ def run_auto_build(in_path, out_path, out_dir, aspect, captions_on, clean_filler
     construction). Raises RuntimeError with a plain message on every
     expected failure; never emits a silent or wrong-length video."""
     target_secs = parse_auto_build_target_secs(target_secs)
+    # 07/12/2026 (1.0.8.15): render speed from the stdin payload.
+    render_speed = str(((ai_cfg or {}).get("render_speed") or "balanced")).strip().lower()
+    if render_speed not in ("balanced", "fast"):
+        render_speed = "balanced"
     emit_prog(3, "Probing video & target length...")
     orig_w, orig_h, _fps, total_dur = get_video_info(in_path, ffmpeg_bin=ffmpeg_bin)
     if target_secs > total_dur:
@@ -1650,7 +1724,7 @@ def run_auto_build(in_path, out_path, out_dir, aspect, captions_on, clean_filler
         elif pace != 1.0:
             emit_prog(96, f"Auto-pacing speed to hit {target_secs:g}s ({pace:.2f}x)...")
             paced_path = os.path.join(work_dir, "paced.mp4")
-            apply_speed_pace(ffmpeg_bin, out_path, paced_path, pace)
+            apply_speed_pace(ffmpeg_bin, out_path, paced_path, pace, render_speed)
             paced_dur = get_exact_media_duration(paced_path, final_dur / pace)
             if abs(paced_dur - target_secs) <= 1.0:
                 shutil.copyfile(paced_path, out_path)

@@ -80,6 +80,9 @@ pub struct AppConfig {
     /// Cloud-only dubbing (29/11/2026, Ken order): when true, translation + voice use cloud AI only, never local fallback
     #[serde(default)]
     pub ai_dubbing_cloud_only: bool,
+    /// Render speed preset (07/12/2026, 1.0.8.15, Ken order): "balanced" (default, current presets) or "fast" (NVENC p1 + AMF speed + GPU caption overlay on CUDA)
+    #[serde(default = "default_render_speed")]
+    pub render_speed: String,
     /// Dubbing context & kinship mode: "auto", "family", "review", "formal"
     #[serde(default = "default_dub_context")]
     pub ai_dub_context: String,
@@ -437,6 +440,10 @@ pub struct DesignTemplate {
     pub builtin: bool,
 }
 
+fn default_render_speed() -> String {
+    "balanced".to_string()
+}
+
 fn default_true() -> bool {
     true
 }
@@ -711,6 +718,7 @@ impl Default for AppConfig {
             ai_cap_emoji: true,
             ai_dubbing_enabled: true,
             ai_dubbing_cloud_only: false,
+    render_speed: default_render_speed(),
             ai_dub_context: default_dub_context(),
             ai_dub_voice: default_dub_voice(),
             ai_dub_burn_sub: true,
@@ -1111,6 +1119,7 @@ pub fn set_ai_highlight_config(
     cap_emoji: Option<bool>,
     dubbing_enabled: Option<bool>,
     dubbing_cloud_only: Option<bool>,
+    render_speed: Option<String>,
     dub_context: Option<String>,
     dub_voice: Option<String>,
     dub_burn_sub: Option<bool>,
@@ -1204,6 +1213,9 @@ pub fn set_ai_highlight_config(
     }
     if let Some(v) = dubbing_cloud_only {
         cfg.ai_dubbing_cloud_only = v;
+    }
+    if let Some(v) = render_speed {
+        cfg.render_speed = v;
     }
     if let Some(v) = dub_context {
         cfg.ai_dub_context = v;

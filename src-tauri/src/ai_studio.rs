@@ -1315,6 +1315,7 @@ cloud_ai_bridge.configure_utf8_stdio()
 cloud_ai_bridge.install_pyav19_compat_shim()
 AI_CFG = cloud_ai_bridge.read_stdin_payload()
 CLOUD_ONLY_DUBBING = bool(AI_CFG.get("cloud_only_dubbing"))  # 29/11/2026: Cloud-Only Dubbing toggle
+RENDER_SPEED = str(AI_CFG.get("render_speed") or "balanced").strip().lower()  # 07/12/2026 (1.0.8.15): fast render preset
 
 CREATE_NO_WINDOW = (0x08000000 | 0x00004000) if os.name == "nt" else 0
 
@@ -1719,6 +1720,7 @@ cloud_ai_bridge.configure_utf8_stdio()
 cloud_ai_bridge.install_pyav19_compat_shim()
 AI_CFG = cloud_ai_bridge.read_stdin_payload()
 CLOUD_ONLY_DUBBING = bool(AI_CFG.get("cloud_only_dubbing"))  # 29/11/2026: Cloud-Only Dubbing toggle
+RENDER_SPEED = str(AI_CFG.get("render_speed") or "balanced").strip().lower()  # 07/12/2026 (1.0.8.15): fast render preset
 
 try:
     import cv2
@@ -2137,8 +2139,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     enc_flags = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
     enc_label = "LIBX264"
     for ename, eflags in [
-        ("NVENC", ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "20", "-pix_fmt", "yuv420p"]),
-        ("AMF", ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp", "-qp_i", "20", "-qp_p", "20", "-pix_fmt", "yuv420p"]),
+        ("NVENC", ["-c:v", "h264_nvenc", "-preset", "p1", "-bf", "0", "-cq", "20", "-pix_fmt", "yuv420p"] if RENDER_SPEED == "fast" else ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "20", "-pix_fmt", "yuv420p"]),
+        ("AMF", ["-c:v", "h264_amf", "-quality", "speed", "-rc", "cqp", "-qp_i", "20", "-qp_p", "20", "-pix_fmt", "yuv420p"] if RENDER_SPEED == "fast" else ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp", "-qp_i", "20", "-qp_p", "20", "-pix_fmt", "yuv420p"]),
         ("QSV", ["-c:v", "h264_qsv", "-global_quality", "20", "-pix_fmt", "yuv420p"]),
         ("VIDEOTOOLBOX", ["-c:v", "h264_videotoolbox", "-b:v", "6M", "-pix_fmt", "yuv420p"]),
     ]:
@@ -2264,11 +2266,38 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     caption_state = {"concat_info": None if has_sub_flt else build_pil_caption_concat(), "last_err": ""}
 
+    _CUDA_OVERLAY_CACHE = {"ok": None}
+    def cuda_overlay_available():
+        # 07/12/2026 (1.0.8.15): NVENC fast mode only - probes hwupload_cuda + overlay_cuda + h264_nvenc once.
+        if _CUDA_OVERLAY_CACHE["ok"] is not None:
+            return _CUDA_OVERLAY_CACHE["ok"]
+        try:
+            r = subprocess.run([ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.1", "-f", "lavfi", "-i", "color=c=white:s=256x256:d=0.1", "-filter_complex", "[0:v]hwupload_cuda[v0];[1:v]format=rgba,hwupload_cuda[v1];[v0][v1]overlay_cuda=0:0[v]", "-map", "[v]", "-c:v", "h264_nvenc", "-preset", "p1", "-frames:v", "1", "-f", "null", "-"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=CREATE_NO_WINDOW, check=False)
+            _CUDA_OVERLAY_CACHE["ok"] = (r.returncode == 0)
+        except Exception:
+            _CUDA_OVERLAY_CACHE["ok"] = False
+        return _CUDA_OVERLAY_CACHE["ok"]
+
     def run_burn_ff(v_flags, force_pil=False):
         use_pil = force_pil or (not has_sub_flt)
-        if use_pil and caption_state["concat_info"] is None:
+        # 07/12/2026 (1.0.8.15): fast mode on NVENC burns captions on the GPU (no libass roundtrip).
+        # The libx264 retry passes v_flags[1] == "libx264", so it never takes this branch.
+        use_cuda = (RENDER_SPEED == "fast" and enc_label == "NVENC" and len(v_flags) > 1 and v_flags[1] == "h264_nvenc" and not force_pil and cuda_overlay_available())
+        if use_cuda and caption_state["concat_info"] is None:
             caption_state["concat_info"] = build_pil_caption_concat()
-        if use_pil and caption_state["concat_info"] is not None:
+        if use_cuda and caption_state["concat_info"] is not None:
+            c_file, band_y = caption_state["concat_info"]
+            cmd = [
+                ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error",
+                "-progress", "pipe:1", "-nostats",
+                "-threads", str(SAFE_CPU),
+                "-hwaccel", "cuda", "-hwaccel_output_format", "cuda",
+                "-i", in_path,
+                "-f", "concat", "-safe", "0", "-i", c_file,
+                "-filter_complex", f"[0:v]hwupload_cuda[v0];[1:v]format=rgba,hwupload_cuda[v1];[v0][v1]overlay_cuda=0:{band_y}[v]",
+                "-map", "[v]", "-map", "0:a?", "-shortest",
+            ] + v_flags + ["-c:a", "aac", "-b:a", "256k", "-ac", "2", "-ar", "48000", "-movflags", "+faststart", tmp_out]
+        elif use_pil and caption_state["concat_info"] is not None:
             c_file, band_y = caption_state["concat_info"]
             cmd = [
                 ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error",
@@ -2649,6 +2678,7 @@ cloud_ai_bridge.configure_utf8_stdio()
 cloud_ai_bridge.install_pyav19_compat_shim()
 AI_CFG = cloud_ai_bridge.read_stdin_payload()
 CLOUD_ONLY_DUBBING = bool(AI_CFG.get("cloud_only_dubbing"))  # 29/11/2026: Cloud-Only Dubbing toggle
+RENDER_SPEED = str(AI_CFG.get("render_speed") or "balanced").strip().lower()  # 07/12/2026 (1.0.8.15): fast render preset
 
 # 01/12/2026: which translation engine the dub actually used — recorded
 # in the saved JSON manifest so a re-dub knows what it is reusing.
@@ -3328,7 +3358,7 @@ try:
         enc_flags = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p"]
         enc_label = "LIBX264"
         for ename, eflags in [
-            ("NVENC", ["-c:v", "h264_nvenc", "-preset", "p2", "-cq", "21", "-pix_fmt", "yuv420p"]),
+            ("NVENC", ["-c:v", "h264_nvenc", "-preset", "p1", "-bf", "0", "-cq", "21", "-pix_fmt", "yuv420p"] if RENDER_SPEED == "fast" else ["-c:v", "h264_nvenc", "-preset", "p2", "-cq", "21", "-pix_fmt", "yuv420p"]),
             ("AMF", ["-c:v", "h264_amf", "-quality", "speed", "-rc", "cqp", "-qp_i", "21", "-qp_p", "21", "-pix_fmt", "yuv420p"]),
             ("QSV", ["-c:v", "h264_qsv", "-global_quality", "21", "-pix_fmt", "yuv420p"]),
             ("VIDEOTOOLBOX", ["-c:v", "h264_videotoolbox", "-b:v", "6M", "-pix_fmt", "yuv420p"]),
@@ -3515,11 +3545,36 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         dub_state = {"pil_info": None if has_sub_flt else build_dub_pil_concat()}
         aud_mux_flags = ["-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-ac", "2", "-shortest", "-movflags", "+faststart"]
 
+        _CUDA_OVERLAY_CACHE = {"ok": None}
+        def cuda_overlay_available():
+            # 07/12/2026 (1.0.8.15): NVENC fast mode only - probes hwupload_cuda + overlay_cuda + h264_nvenc once.
+            if _CUDA_OVERLAY_CACHE["ok"] is not None:
+                return _CUDA_OVERLAY_CACHE["ok"]
+            try:
+                r = subprocess.run([ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.1", "-f", "lavfi", "-i", "color=c=white:s=256x256:d=0.1", "-filter_complex", "[0:v]hwupload_cuda[v0];[1:v]format=rgba,hwupload_cuda[v1];[v0][v1]overlay_cuda=0:0[v]", "-map", "[v]", "-c:v", "h264_nvenc", "-preset", "p1", "-frames:v", "1", "-f", "null", "-"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=CREATE_NO_WINDOW, check=False)
+                _CUDA_OVERLAY_CACHE["ok"] = (r.returncode == 0)
+            except Exception:
+                _CUDA_OVERLAY_CACHE["ok"] = False
+            return _CUDA_OVERLAY_CACHE["ok"]
         def run_dub_ff(v_flags, force_pil=False):
             use_pil = force_pil or (not has_sub_flt)
-            if use_pil and dub_state["pil_info"] is None:
+            # 07/12/2026 (1.0.8.15): fast mode on NVENC burns captions on the GPU (no libass roundtrip).
+            use_cuda = (RENDER_SPEED == "fast" and enc_label == "NVENC" and len(v_flags) > 1 and v_flags[1] == "h264_nvenc" and not force_pil and cuda_overlay_available())
+            if use_cuda and dub_state["pil_info"] is None:
                 dub_state["pil_info"] = build_dub_pil_concat()
-            if use_pil and dub_state["pil_info"] is not None:
+            if use_cuda and dub_state["pil_info"] is not None:
+                c_file, band_y = dub_state["pil_info"]
+                cmd = [
+                    ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error",
+                    "-progress", "pipe:1", "-nostats",
+                    "-threads", str(SAFE_CPU),
+                    "-hwaccel", "cuda", "-hwaccel_output_format", "cuda",
+                    "-i", in_path, "-i", mixed_wav,
+                    "-f", "concat", "-safe", "0", "-i", c_file,
+                    "-filter_complex", f"[0:v]hwupload_cuda[v0];[2:v]format=rgba,hwupload_cuda[v2];[v0][v2]overlay_cuda=0:{band_y}[v]",
+                    "-map", "[v]", "-map", "1:a:0", "-shortest",
+                ] + v_flags + aud_mux_flags + [tmp_out]
+            elif use_pil and dub_state["pil_info"] is not None:
                 c_file, band_y = dub_state["pil_info"]
                 cmd = [
                     ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error",
@@ -3677,6 +3732,8 @@ finally:
 /// 07/12/2026 — 1.0.8.14: extracted from `run_ai_audiogram_task` so the 9
 /// templates (4 original + Sunset Drive, Neon City, Forest Calm, Ocean Wave,
 /// Golden Hour — all 5 names approved by Ken 07/12/2026) are unit-testable.
+/// (07/12/2026 - 1.0.8.15: + Retro Radio, Stage Live, News Desk, Storybook Kids,
+/// Chef's Table - 1.0.8.15 names approved by Ken 07/12/2026) are unit-testable.
 pub fn audiogram_tpl_from_target<'a>(ag_target: &str, default_tpl: &'a str) -> &'a str {
     match ag_target {
         "ag_daily_cafe" => "daily_cafe",
@@ -3688,12 +3745,81 @@ pub fn audiogram_tpl_from_target<'a>(ag_target: &str, default_tpl: &'a str) -> &
         "ag_forest_calm" => "forest_calm",
         "ag_ocean_wave" => "ocean_wave",
         "ag_golden_hour" => "golden_hour",
+        // 07/12/2026 - 1.0.8.15: 5 new creative templates (Ken approved all 5 names).
+        "ag_retro_radio" => "retro_radio",
+        "ag_stage_live" => "stage_live",
+        "ag_news_desk" => "news_desk",
+        "ag_storybook_kids" => "storybook_kids",
+        "ag_chefs_table" => "chefs_table",
         _ => default_tpl,
     }
 }
 
+/// Maps an audiogram template key to its bundled AI background photo
+/// (07/12/2026 - 1.0.8.15, Ken order): the 5 new creative templates use
+/// real AI photos as backgrounds; the 9 older templates keep code gradients.
+pub fn audiogram_bg_filename(tpl: &str) -> Option<&'static str> {
+    match tpl {
+        "retro_radio" => Some("retro-radio.jpg"),
+        "stage_live" => Some("stage-live.jpg"),
+        "news_desk" => Some("news-desk.jpg"),
+        "storybook_kids" => Some("storybook-kids.jpg"),
+        "chefs_table" => Some("chefs-table.jpg"),
+        _ => None,
+    }
+}
+
+/// Resolves the background image path for an audiogram render:
+/// a user-chosen custom background wins; otherwise the bundled AI photo
+/// for the 5 new templates. The packaged file is copied once from the
+/// MSIX install folder into %LOCALAPPDATA% (same pattern as PhantomJS
+/// in 1.0.8.2) so the Python child process can read it reliably.
+/// Returns "" when there is no background (code gradient fallback).
+pub fn resolve_audiogram_bg(_app: &tauri::AppHandle, tpl: &str, custom_bg: &str) -> String {
+    if !custom_bg.trim().is_empty() {
+        return custom_bg.to_string();
+    }
+    let fname = match audiogram_bg_filename(tpl) {
+        Some(f) => f,
+        None => return String::new(),
+    };
+    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("resources").join("audiogram-bg").join(fname));
+        }
+    }
+    #[cfg(windows)]
+    {
+        if let Ok(pf) = std::env::var("ProgramFiles") {
+            if let Ok(entries) = std::fs::read_dir(std::path::PathBuf::from(pf).join("WindowsApps")) {
+                for entry in entries.flatten() {
+                    if entry.file_name().to_string_lossy().starts_with("Neeflow.Pizza-Converter_") {
+                        candidates.push(entry.path().join("resources").join("audiogram-bg").join(fname));
+                    }
+                }
+            }
+        }
+    }
+    let src = match candidates.into_iter().find(|p| p.is_file()) {
+        Some(p) => p,
+        None => return String::new(),
+    };
+    if let Some(local) = dirs::data_local_dir() {
+        let dest_dir = local.join("Pizza Converter").join("assets").join("audiogram-bg");
+        let dest = dest_dir.join(fname);
+        if dest.is_file() {
+            return dest.to_string_lossy().into_owned();
+        }
+        if std::fs::create_dir_all(&dest_dir).is_ok() && std::fs::copy(&src, &dest).is_ok() {
+            return dest.to_string_lossy().into_owned();
+        }
+    }
+    src.to_string_lossy().into_owned()
+}
+
 /// Auto-Generate Animated Audiogram in One Click from any Audio file.
-/// Supports 9 signature templates (`ag_daily_cafe`, `ag_vinyl_vibes`, `ag_after_dark`, `ag_studio_pulse`, `ag_sunset_drive`, `ag_neon_city`, `ag_forest_calm`, `ag_ocean_wave`, `ag_golden_hour`),
+/// Supports 14 signature templates (`ag_daily_cafe`, `ag_vinyl_vibes`, `ag_after_dark`, `ag_studio_pulse`, `ag_sunset_drive`, `ag_neon_city`, `ag_forest_calm`, `ag_ocean_wave`, `ag_golden_hour`, `ag_retro_radio`, `ag_stage_live`, `ag_news_desk`, `ag_storybook_kids`, `ag_chefs_table`),
 /// custom Logo, Title Overlay, custom Background Image, and AI animated subtitles.
 pub fn run_ai_audiogram_task(
     app: &tauri::AppHandle,
@@ -3709,6 +3835,8 @@ pub fn run_ai_audiogram_task(
         .unwrap_or("audio");
     // 07/12/2026 — 1.0.8.14: 5 new audiogram templates (Ken approved all 5 names).
     let tpl = audiogram_tpl_from_target(ag_target, cfg.ag_template.as_str());
+    // 07/12/2026 - 1.0.8.15: bundled AI photo for the 5 new templates (custom bg wins).
+    let bg_arg = resolve_audiogram_bg(app, tpl, &cfg.ag_bg_path);
     let fake_in = input.with_file_name(format!("{stem}_audiogram_{tpl}.mp4"));
     let out_path = crate::config::resolve_output(app, &fake_in, "mp4");
 
@@ -3722,12 +3850,13 @@ cloud_ai_bridge.configure_utf8_stdio()
 cloud_ai_bridge.install_pyav19_compat_shim()
 AI_CFG = cloud_ai_bridge.read_stdin_payload()
 CLOUD_ONLY_DUBBING = bool(AI_CFG.get("cloud_only_dubbing"))  # 29/11/2026: Cloud-Only Dubbing toggle
+RENDER_SPEED = str(AI_CFG.get("render_speed") or "balanced").strip().lower()  # 07/12/2026 (1.0.8.15): fast render preset
 
 CREATE_NO_WINDOW = (0x08000000 | 0x00004000) if os.name == "nt" else 0
 
 in_path = sys.argv[1]
 out_path = sys.argv[2]
-tpl = sys.argv[3]           # daily_cafe | vinyl_vibes | after_dark | studio_pulse | sunset_drive | neon_city | forest_calm | ocean_wave | golden_hour
+tpl = sys.argv[3]           # daily_cafe | vinyl_vibes | after_dark | studio_pulse | sunset_drive | neon_city | forest_calm | ocean_wave | golden_hour | retro_radio | stage_live | news_desk | storybook_kids | chefs_table
 aspect = sys.argv[4]        # 1:1 | 9:16 | 16:9
 title_txt = sys.argv[5]
 logo_path = sys.argv[6]
@@ -3749,7 +3878,13 @@ try:
     # 1. Design the high-resolution background canvas, 2x supersampled rotating emblem (prop.png), and foreground mask/stencil (fg_mask.png)
     import math
     if bg_path and os.path.isfile(bg_path):
-        bg_im = Image.open(bg_path).convert("RGB").resize((W, H), Image.Resampling.LANCZOS)
+        _bg_src = Image.open(bg_path).convert("RGB")
+        if tpl in ("retro_radio", "stage_live", "news_desk", "storybook_kids", "chefs_table"):
+            # 07/12/2026 (1.0.8.15): AI photo backgrounds - center-crop to the canvas (no stretch on 9:16/16:9).
+            from PIL import ImageOps as _ImageOps
+            bg_im = _ImageOps.fit(_bg_src, (W, H), Image.Resampling.LANCZOS)
+        else:
+            bg_im = _bg_src.resize((W, H), Image.Resampling.LANCZOS)
         if tpl == "after_dark":
             bg_im = Image.blend(bg_im, Image.new("RGB", (W, H), (10, 12, 20)), 0.58)
         elif tpl == "daily_cafe":
@@ -3766,6 +3901,16 @@ try:
             bg_im = Image.blend(bg_im, Image.new("RGB", (W, H), (10, 50, 90)), 0.42)
         elif tpl == "golden_hour":
             bg_im = Image.blend(bg_im, Image.new("RGB", (W, H), (235, 220, 180)), 0.38)
+        elif tpl == "retro_radio":
+            bg_im = Image.blend(bg_im, Image.new("RGB", (W, H), (40, 25, 15)), 0.12)
+        elif tpl == "stage_live":
+            bg_im = Image.blend(bg_im, Image.new("RGB", (W, H), (10, 6, 20)), 0.12)
+        elif tpl == "news_desk":
+            bg_im = Image.blend(bg_im, Image.new("RGB", (W, H), (8, 16, 40)), 0.12)
+        elif tpl == "storybook_kids":
+            pass  # keep the bright watercolor photo untouched
+        elif tpl == "chefs_table":
+            bg_im = Image.blend(bg_im, Image.new("RGB", (W, H), (60, 30, 15)), 0.12)
     else:
         # Generate smooth 2D gradient with subtle ambient studio lighting matching Settings LIVE DEMO CSS
         yy = np.linspace(0.0, 1.0, H, dtype=np.float32)[:, None]
@@ -3850,6 +3995,62 @@ try:
             rgb = np.where(diag[..., None] <= 0.55, c0 + (c1 - c0) * m1, c1 + (c2 - c1) * m2)
             sea_bloom = np.exp(- (dist_center ** 2) / 0.055)[..., None] * np.array([10.0, 42.0, 58.0], dtype=np.float32)
             bg_im = Image.fromarray(np.clip(rgb + sea_bloom, 0, 255).astype(np.uint8), "RGB")
+        elif tpl == "retro_radio":
+            # Retro Radio (fallback when the AI photo is missing) - deep walnut (#4a2c14) -> oak (#8b5a2b) -> honey (#c89b6a) + warm bloom
+            c0 = np.array([74, 44, 20], dtype=np.float32)
+            c1 = np.array([139, 90, 43], dtype=np.float32)
+            c2 = np.array([200, 155, 106], dtype=np.float32)
+            m1 = np.clip(diag / 0.55, 0.0, 1.0)[..., None]
+            m2 = np.clip((diag - 0.55) / 0.45, 0.0, 1.0)[..., None]
+            rgb = np.where(diag[..., None] <= 0.55, c0 + (c1 - c0) * m1, c1 + (c2 - c1) * m2)
+            wood_bloom = np.exp(- (dist_center ** 2) / 0.06)[..., None] * np.array([38.0, 22.0, 8.0], dtype=np.float32)
+            bg_im = Image.fromarray(np.clip(rgb + wood_bloom, 0, 255).astype(np.uint8), "RGB")
+        elif tpl == "stage_live":
+            # Stage Live (fallback) - near-black stage (#0a0a12) -> deep violet (#1a1030) -> stage purple (#3a1a5a) + purple bloom + light beams
+            c0 = np.array([10, 10, 18], dtype=np.float32)
+            c1 = np.array([26, 16, 48], dtype=np.float32)
+            c2 = np.array([58, 26, 90], dtype=np.float32)
+            m1 = np.clip(diag / 0.55, 0.0, 1.0)[..., None]
+            m2 = np.clip((diag - 0.55) / 0.45, 0.0, 1.0)[..., None]
+            rgb = np.where(diag[..., None] <= 0.55, c0 + (c1 - c0) * m1, c1 + (c2 - c1) * m2)
+            stage_bloom = np.exp(- (dist_center ** 2) / 0.05)[..., None] * np.array([42.0, 14.0, 62.0], dtype=np.float32)
+            bg_im = Image.fromarray(np.clip(rgb + stage_bloom, 0, 255).astype(np.uint8), "RGB")
+            _bd = ImageDraw.Draw(bg_im)
+            for _bx0, _bx1 in ((int(W * 0.10), int(W * 0.34)), (int(W * 0.66), int(W * 0.90))):
+                _bd.polygon([(_bx0, 0), (_bx1, 0), (int(W * 0.56), int(H * 0.62)), (int(W * 0.44), int(H * 0.62))], fill=(168, 85, 247))
+        elif tpl == "news_desk":
+            # News Desk (fallback) - deep navy (#0a1a3c) -> royal blue (#123a7a) -> steel blue (#2a5a9a) + cool bloom
+            c0 = np.array([10, 26, 60], dtype=np.float32)
+            c1 = np.array([18, 58, 122], dtype=np.float32)
+            c2 = np.array([42, 90, 154], dtype=np.float32)
+            m1 = np.clip(diag / 0.55, 0.0, 1.0)[..., None]
+            m2 = np.clip((diag - 0.55) / 0.45, 0.0, 1.0)[..., None]
+            rgb = np.where(diag[..., None] <= 0.55, c0 + (c1 - c0) * m1, c1 + (c2 - c1) * m2)
+            news_bloom = np.exp(- (dist_center ** 2) / 0.055)[..., None] * np.array([10.0, 32.0, 64.0], dtype=np.float32)
+            bg_im = Image.fromarray(np.clip(rgb + news_bloom, 0, 255).astype(np.uint8), "RGB")
+        elif tpl == "storybook_kids":
+            # Storybook Kids (fallback) - cream (#fff4d6) -> soft pink (#ffd9e8) -> sky blue (#c8e8ff) + soft bloom + confetti dots
+            c0 = np.array([255, 244, 214], dtype=np.float32)
+            c1 = np.array([255, 217, 232], dtype=np.float32)
+            c2 = np.array([200, 232, 255], dtype=np.float32)
+            m1 = np.clip(diag / 0.55, 0.0, 1.0)[..., None]
+            m2 = np.clip((diag - 0.55) / 0.45, 0.0, 1.0)[..., None]
+            rgb = np.where(diag[..., None] <= 0.55, c0 + (c1 - c0) * m1, c1 + (c2 - c1) * m2)
+            kid_bloom = np.exp(- (dist_center ** 2) / 0.09)[..., None] * np.array([6.0, 4.0, 2.0], dtype=np.float32)
+            bg_im = Image.fromarray(np.clip(rgb + kid_bloom, 0, 255).astype(np.uint8), "RGB")
+            _kd = ImageDraw.Draw(bg_im)
+            for _kx, _ky, _kr, _kc in [(0.08, 0.10, 14, (255, 120, 200)), (0.86, 0.08, 12, (255, 200, 60)), (0.92, 0.30, 10, (120, 200, 255)), (0.05, 0.62, 12, (150, 230, 150)), (0.94, 0.68, 14, (255, 150, 120)), (0.12, 0.88, 10, (200, 160, 255))]:
+                _kd.ellipse([int(W * _kx) - _kr, int(H * _ky) - _kr, int(W * _kx) + _kr, int(H * _ky) + _kr], fill=_kc)
+        elif tpl == "chefs_table":
+            # Chef's Table (fallback) - deep terracotta (#5a1e08) -> brick (#c25e1e) -> warm amber (#e8a34c) + warm bloom
+            c0 = np.array([90, 30, 8], dtype=np.float32)
+            c1 = np.array([194, 94, 30], dtype=np.float32)
+            c2 = np.array([232, 163, 76], dtype=np.float32)
+            m1 = np.clip(diag / 0.55, 0.0, 1.0)[..., None]
+            m2 = np.clip((diag - 0.55) / 0.45, 0.0, 1.0)[..., None]
+            rgb = np.where(diag[..., None] <= 0.55, c0 + (c1 - c0) * m1, c1 + (c2 - c1) * m2)
+            chef_bloom = np.exp(- (dist_center ** 2) / 0.06)[..., None] * np.array([40.0, 18.0, 6.0], dtype=np.float32)
+            bg_im = Image.fromarray(np.clip(rgb + chef_bloom, 0, 255).astype(np.uint8), "RGB")
         elif tpl == "golden_hour":
             # Golden Hour — aged paper cream (#f5e6be) -> warm parchment (#e6cd96) -> sepia (#c8a564) + warm center bloom
             bloom = np.exp(- (dist_center ** 2) / 0.09) * 8.0
@@ -3867,6 +4068,18 @@ try:
             rgb = np.where(diag[..., None] <= 0.58, c0 + (c1 - c0) * m1, c1 + (c2 - c1) * m2)
             cyan_bloom = np.exp(- (dist_center ** 2) / 0.055)[..., None] * np.array([8.0, 42.0, 58.0], dtype=np.float32)
             bg_im = Image.fromarray(np.clip(rgb + cyan_bloom, 0, 255).astype(np.uint8), "RGB")
+
+    if tpl in ("retro_radio", "stage_live", "news_desk", "storybook_kids", "chefs_table") and bg_path and os.path.isfile(bg_path):
+        # 07/12/2026 (1.0.8.15): gentle top/bottom shading over AI photos so the
+        # title (top-left) and equalizer / caption pill (bottom) stay readable.
+        # The kids photo is already light, so it only gets a whisper at the bottom.
+        _top_dark, _bot_dark = {"retro_radio": (0.28, 0.32), "stage_live": (0.22, 0.28), "news_desk": (0.28, 0.32), "storybook_kids": (0.0, 0.12), "chefs_table": (0.28, 0.32)}.get(tpl, (0.0, 0.0))
+        _yy = np.linspace(0.0, 1.0, H, dtype=np.float32)[:, None]
+        _shade = np.ones((H, 1), dtype=np.float32)
+        _shade = np.where(_yy < 0.14, 1.0 - _top_dark * (1.0 - _yy / 0.14), _shade)
+        _shade = np.where(_yy > 0.76, 1.0 - _bot_dark * ((_yy - 0.76) / 0.24), _shade)
+        _arr = np.asarray(bg_im, dtype=np.float32) * _shade[..., None]
+        bg_im = Image.fromarray(np.clip(_arr, 0, 255).astype(np.uint8), "RGB")
 
     # Layout geometry matching LIVE DEMO stage (zero overlap between emblem, equalizer bars, and subtitle pill!)
     prop_sz = int(min(W, H) * 0.34)
@@ -3967,6 +4180,41 @@ try:
             pdraw.line([(pc + math.cos(rad) * r1, pc + math.sin(rad) * r1), (pc + math.cos(rad) * r2, pc + math.sin(rad) * r2)], fill=(120, 88, 40, 230), width=6 if deg % 90 == 0 else 3)
         pdraw.ellipse([pc - int(pr * 0.70), pc - int(pr * 0.70), pc + int(pr * 0.70), pc + int(pr * 0.70)], fill=(250, 240, 210, 250), outline=(180, 140, 70, 255), width=5)
         pdraw.ellipse([pc - 14, pc - 14, pc + 14, pc + 14], fill=(146, 110, 60, 255))
+    elif tpl == "retro_radio":
+        # Wooden radio dial ring: walnut outer ring, cream dial face, tick marks, brass center
+        pdraw.ellipse([pc - pr, pc - pr, pc + pr, pc + pr], fill=(245, 235, 220, 235), outline=(139, 90, 43, 230), width=8)
+        for deg in range(0, 360, 12):
+            rad = math.radians(deg)
+            r1, r2 = (pr * 0.84, pr * 0.95) if deg % 60 == 0 else (pr * 0.88, pr * 0.95)
+            pdraw.line([(pc + math.cos(rad) * r1, pc + math.sin(rad) * r1), (pc + math.cos(rad) * r2, pc + math.sin(rad) * r2)], fill=(90, 55, 25, 230), width=7 if deg % 60 == 0 else 4)
+        pdraw.ellipse([pc - int(pr * 0.68), pc - int(pr * 0.68), pc + int(pr * 0.68), pc + int(pr * 0.68)], fill=(250, 242, 228, 250), outline=(180, 140, 90, 255), width=5)
+        pdraw.ellipse([pc - 16, pc - 16, pc + 16, pc + 16], fill=(180, 140, 60, 255))
+    elif tpl == "stage_live":
+        # Spotlight ring: gold outer ring with light dots, dark stage disc
+        pdraw.ellipse([pc - pr, pc - pr, pc + pr, pc + pr], fill=(24, 12, 40, 235), outline=(255, 210, 80, 230), width=7)
+        for deg in range(0, 360, 30):
+            rad = math.radians(deg)
+            lx, ly = int(pc + math.cos(rad) * pr * 0.86), int(pc + math.sin(rad) * pr * 0.86)
+            pdraw.ellipse([lx - 13, ly - 13, lx + 13, ly + 13], fill=(255, 220, 130, 245))
+        pdraw.ellipse([pc - int(pr * 0.70), pc - int(pr * 0.70), pc + int(pr * 0.70), pc + int(pr * 0.70)], fill=(16, 8, 30, 250), outline=(168, 85, 247, 255), width=5)
+    elif tpl == "news_desk":
+        # News double ring: red outer, blue inner, white desk disc
+        pdraw.ellipse([pc - pr, pc - pr, pc + pr, pc + pr], fill=(250, 248, 245, 235), outline=(220, 38, 38, 240), width=8)
+        pdraw.ellipse([pc - int(pr * 0.84), pc - int(pr * 0.84), pc + int(pr * 0.84), pc + int(pr * 0.84)], outline=(30, 80, 180, 240), width=7)
+        pdraw.ellipse([pc - int(pr * 0.68), pc - int(pr * 0.68), pc + int(pr * 0.68), pc + int(pr * 0.68)], fill=(240, 244, 252, 250), outline=(220, 38, 38, 255), width=5)
+        pdraw.ellipse([pc - 14, pc - 14, pc + 14, pc + 14], fill=(220, 38, 38, 255))
+    elif tpl == "storybook_kids":
+        # Rainbow ring: pink / yellow / sky / mint arcs over a cream disc
+        for _rr, _cc in [(0.98, (255, 120, 200)), (0.88, (255, 200, 60)), (0.78, (120, 200, 255)), (0.68, (150, 230, 150))]:
+            pdraw.ellipse([pc - int(pr * _rr), pc - int(pr * _rr), pc + int(pr * _rr), pc + int(pr * _rr)], outline=_cc + (245,), width=16)
+        pdraw.ellipse([pc - int(pr * 0.58), pc - int(pr * 0.58), pc + int(pr * 0.58), pc + int(pr * 0.58)], fill=(255, 250, 240, 250), outline=(255, 180, 220, 255), width=5)
+    elif tpl == "chefs_table":
+        # Terracotta ring with flame dashes, warm cream disc
+        pdraw.ellipse([pc - pr, pc - pr, pc + pr, pc + pr], fill=(250, 240, 225, 235), outline=(194, 90, 40, 230), width=7)
+        for deg in range(0, 360, 18):
+            col = (255, 140, 60, 245) if (deg // 18) % 2 == 0 else (232, 163, 76, 245)
+            pdraw.arc([pc - int(pr * 0.86), pc - int(pr * 0.86), pc + int(pr * 0.86), pc + int(pr * 0.86)], start=deg, end=deg + 10, fill=col, width=11)
+        pdraw.ellipse([pc - int(pr * 0.70), pc - int(pr * 0.70), pc + int(pr * 0.70), pc + int(pr * 0.70)], fill=(255, 246, 232, 250), outline=(180, 110, 50, 255), width=5)
     else:
         # Studio Pulse — concentric glowing cyan/teal rings matching LIVE DEMO (.ag-eq-ring)
         pdraw.ellipse([pc - pr, pc - pr, pc + pr, pc + pr], outline=(45, 212, 191, 105), width=6)
@@ -3989,7 +4237,7 @@ try:
     sdraw = ImageDraw.Draw(shadow_layer)
     sh_r = int(prop_sz * 0.46)
     # 07/12/2026 — 1.0.8.14: per-template palettes as dicts (5 new templates); .get falls back to Studio Pulse.
-    sh_col_map = {"daily_cafe": (120, 80, 40, 38), "vinyl_vibes": (0, 0, 0, 115), "after_dark": (250, 204, 21, 32), "studio_pulse": (45, 212, 191, 42), "sunset_drive": (200, 90, 40, 42), "neon_city": (190, 40, 200, 45), "forest_calm": (20, 90, 50, 40), "ocean_wave": (20, 90, 160, 45), "golden_hour": (150, 110, 60, 38)}
+    sh_col_map = {"daily_cafe": (120, 80, 40, 38), "vinyl_vibes": (0, 0, 0, 115), "after_dark": (250, 204, 21, 32), "studio_pulse": (45, 212, 191, 42), "sunset_drive": (200, 90, 40, 42), "neon_city": (190, 40, 200, 45), "forest_calm": (20, 90, 50, 40), "ocean_wave": (20, 90, 160, 45), "golden_hour": (150, 110, 60, 38), "retro_radio": (60, 35, 15, 45), "stage_live": (120, 40, 180, 45), "news_desk": (10, 30, 90, 45), "storybook_kids": (200, 120, 180, 30), "chefs_table": (140, 60, 20, 45)}
     sh_col = sh_col_map.get(tpl, (45, 212, 191, 42))
     sdraw.ellipse([prop_cx - sh_r, prop_cy - sh_r + 10, prop_cx + sh_r, prop_cy + sh_r + 10], fill=sh_col)
     shadow_layer = shadow_layer.filter(ImageFilter.GaussianBlur(radius=18))
@@ -4005,7 +4253,20 @@ try:
     mdraw.rectangle([0, 0, W, wave_y - 6], fill=0)
     num_bars = 11
     slot_step = wave_w / float(num_bars)
-    bar_thick = max(16, int(slot_step * 0.46))
+    # 07/12/2026 (1.0.8.15): per-template equalizer bar shape - news is thin sharp bars, kids are round dots, stage is wide.
+    bar_geom_map = {"retro_radio": (0.46, "pill"), "stage_live": (0.62, "pill"), "news_desk": (0.30, "rect"), "storybook_kids": (0.52, "dot"), "chefs_table": (0.46, "pill")}
+    bar_frac, bar_shape = bar_geom_map.get(tpl, (0.46, "pill"))
+    bar_thick = max(16, int(slot_step * bar_frac))
+    def _draw_bar(d, cx, by0, by1, fill):
+        _hw = bar_thick // 2
+        if bar_shape == "rect":
+            d.rectangle([cx - _hw, by0, cx + _hw, by1], fill=fill)
+        elif bar_shape == "dot":
+            _r = max(_hw, (by1 - by0) // 3)
+            _cy = (by0 + by1) // 2
+            d.ellipse([cx - _r, _cy - _r, cx + _r, _cy + _r], fill=fill)
+        else:
+            d.rounded_rectangle([cx - _hw, by0, cx + _hw, by1], radius=_hw, fill=fill)
     # Envelope weights matching LIVE DEMO (.ag-live-bar:nth-child(1..11))
     env_weights = [0.34, 0.64, 0.92, 0.50, 1.00, 0.72, 0.44, 0.86, 0.58, 0.90, 0.38]
     for bi in range(num_bars):
@@ -4013,13 +4274,13 @@ try:
         bh = int(wave_h * env_weights[bi % len(env_weights)])
         by0 = wave_y + (wave_h - bh) // 2
         by1 = by0 + bh
-        mdraw.rounded_rectangle([bx_c - bar_thick // 2, by0, bx_c + bar_thick // 2, by1], radius=bar_thick // 2, fill=0)
+        _draw_bar(mdraw, bx_c, by0, by1, 0)
     fg_rgba.putalpha(alpha_mask)
 
     # Draw sleek resting equalizer track bars on bg_im so the 11 pill slots always look full and vibrant even during quiet syllables!
     bdraw_bars = ImageDraw.Draw(bg_im)
-    rest_col_map = {"daily_cafe": (212, 162, 118), "vinyl_vibes": (96, 102, 118), "after_dark": (115, 98, 38), "studio_pulse": (28, 92, 138), "sunset_drive": (214, 120, 90), "neon_city": (120, 60, 180), "forest_calm": (90, 140, 100), "ocean_wave": (70, 130, 180), "golden_hour": (190, 160, 110)}
-    core_col_map = {"daily_cafe": (194, 106, 39), "vinyl_vibes": (210, 214, 224), "after_dark": (218, 178, 38), "studio_pulse": (42, 152, 212), "sunset_drive": (255, 183, 77), "neon_city": (255, 45, 200), "forest_calm": (170, 230, 160), "ocean_wave": (190, 230, 250), "golden_hour": (150, 105, 45)}
+    rest_col_map = {"daily_cafe": (212, 162, 118), "vinyl_vibes": (96, 102, 118), "after_dark": (115, 98, 38), "studio_pulse": (28, 92, 138), "sunset_drive": (214, 120, 90), "neon_city": (120, 60, 180), "forest_calm": (90, 140, 100), "ocean_wave": (70, 130, 180), "golden_hour": (190, 160, 110), "retro_radio": (190, 140, 90), "stage_live": (140, 90, 190), "news_desk": (90, 110, 170), "storybook_kids": (255, 170, 210), "chefs_table": (210, 120, 70)}
+    core_col_map = {"daily_cafe": (194, 106, 39), "vinyl_vibes": (210, 214, 224), "after_dark": (218, 178, 38), "studio_pulse": (42, 152, 212), "sunset_drive": (255, 183, 77), "neon_city": (255, 45, 200), "forest_calm": (170, 230, 160), "ocean_wave": (190, 230, 250), "golden_hour": (150, 105, 45), "retro_radio": (255, 190, 90), "stage_live": (255, 210, 80), "news_desk": (255, 70, 70), "storybook_kids": (255, 120, 200), "chefs_table": (255, 140, 60)}
     rest_col = rest_col_map.get(tpl, (28, 92, 138))
     core_col = core_col_map.get(tpl, (42, 152, 212))
     for bi in range(num_bars):
@@ -4027,11 +4288,11 @@ try:
         bh = int(wave_h * env_weights[bi % len(env_weights)])
         by0 = wave_y + (wave_h - bh) // 2
         by1 = by0 + bh
-        bdraw_bars.rounded_rectangle([bx_c - bar_thick // 2, by0, bx_c + bar_thick // 2, by1], radius=bar_thick // 2, fill=rest_col)
+        _draw_bar(bdraw_bars, bx_c, by0, by1, rest_col)
         # Inner baseline pulse bar (42% height) so every bar looks alive at all times
         bh_inner = max(bar_thick, int(bh * 0.44))
         iy0 = wave_y + (wave_h - bh_inner) // 2
-        bdraw_bars.rounded_rectangle([bx_c - bar_thick // 2, iy0, bx_c + bar_thick // 2, iy0 + bh_inner], radius=bar_thick // 2, fill=core_col)
+        _draw_bar(bdraw_bars, bx_c, iy0, iy0 + bh_inner, core_col)
 
     # Render static center emblem at 2x supersampling onto emblem_hi and alpha_composite onto fg_rgba!
     emblem_hi = Image.new("RGBA", (sp_sz, sp_sz), (0, 0, 0, 0))
@@ -4122,6 +4383,47 @@ try:
         edraw.arc([pc - 64, my0 + 24, pc + 64, my0 + mh + 32], start=0, end=180, fill=(146, 110, 60, 255), width=10)
         edraw.line([(pc, my0 + mh + 32), (pc, my0 + mh + 68)], fill=(146, 110, 60, 255), width=10)
         edraw.line([(pc - 42, my0 + mh + 68), (pc + 42, my0 + mh + 68)], fill=(146, 110, 60, 255), width=10)
+    elif tpl == "retro_radio":
+        # Radio speaker grille: concentric walnut rings + brass center + tuning needle
+        for gr_s, col_s in [(0.20, (120, 72, 32)), (0.15, (90, 55, 25)), (0.10, (60, 38, 18))]:
+            edraw.ellipse([pc - int(sp_sz * gr_s), pc - int(sp_sz * gr_s) - 10, pc + int(sp_sz * gr_s), pc + int(sp_sz * gr_s) - 10], outline=col_s + (255,), width=7)
+        edraw.ellipse([pc - 22, pc - 32, pc + 22, pc + 12], fill=(180, 140, 60, 255), outline=(90, 55, 25, 255), width=4)
+        edraw.line([(pc - int(sp_sz * 0.24), pc + int(sp_sz * 0.16)), (pc + int(sp_sz * 0.24), pc + int(sp_sz * 0.16))], fill=(90, 55, 25, 255), width=6)
+        edraw.line([(pc, pc + int(sp_sz * 0.16)), (pc + int(sp_sz * 0.10), pc + int(sp_sz * 0.16))], fill=(220, 38, 38, 255), width=8)
+    elif tpl == "stage_live":
+        # Standing mic under a gold spotlight cone
+        edraw.polygon([(pc - 30, pc - int(sp_sz * 0.32)), (pc + 30, pc - int(sp_sz * 0.32)), (pc + int(sp_sz * 0.22), pc + int(sp_sz * 0.20)), (pc - int(sp_sz * 0.22), pc + int(sp_sz * 0.20))], fill=(255, 210, 80, 55))
+        mw, mh = 74, 110
+        mx0, my0 = pc - mw // 2, pc - mh // 2 - 30
+        edraw.ellipse([pc - 72, pc - 96, pc + 72, pc + 56], fill=(255, 210, 80, 45))
+        edraw.rounded_rectangle([mx0, my0, mx0 + mw, my0 + mh], radius=37, fill=(32, 28, 48, 255), outline=(255, 210, 80, 255), width=6)
+        for gy in range(my0 + 26, my0 + mh - 22, 17):
+            edraw.line([(mx0 + 15, gy), (mx0 + mw - 15, gy)], fill=(168, 85, 247, 255), width=6)
+        edraw.arc([pc - 60, my0 + 22, pc + 60, my0 + mh + 30], start=0, end=180, fill=(255, 210, 80, 255), width=9)
+        edraw.line([(pc, my0 + mh + 30), (pc, my0 + mh + 64)], fill=(255, 210, 80, 255), width=9)
+        edraw.line([(pc - 40, my0 + mh + 64), (pc + 40, my0 + mh + 64)], fill=(255, 210, 80, 255), width=9)
+    elif tpl == "news_desk":
+        # Globe: blue sphere + meridian arcs + equator + red marker dot
+        r_g = int(sp_sz * 0.20)
+        edraw.ellipse([pc - r_g, pc - r_g - 10, pc + r_g, pc + r_g - 10], fill=(30, 80, 180, 255), outline=(255, 255, 255, 255), width=6)
+        for _gx in (0.45, 0.75):
+            edraw.ellipse([pc - int(r_g * _gx), pc - r_g - 10, pc + int(r_g * _gx), pc + r_g - 10], outline=(190, 220, 255, 230), width=5)
+        edraw.line([(pc - r_g, pc - 10), (pc + r_g, pc - 10)], fill=(190, 220, 255, 230), width=5)
+        edraw.ellipse([pc + int(r_g * 0.35) - 12, pc - int(r_g * 0.45) - 22, pc + int(r_g * 0.35) + 12, pc - int(r_g * 0.45) + 2], fill=(220, 38, 38, 255))
+    elif tpl == "storybook_kids":
+        # Balloon bunch: pink / sky / yellow balloons with strings and baskets
+        for _bx, _by, _bw, _bh, _bc in [(-0.16, -0.14, 0.15, 0.19, (255, 120, 200)), (0.14, -0.18, 0.13, 0.17, (120, 200, 255)), (0.0, 0.02, 0.12, 0.16, (255, 200, 60))]:
+            _cx, _cy = pc + int(sp_sz * _bx), pc + int(sp_sz * _by)
+            _rw, _rh = int(sp_sz * _bw), int(sp_sz * _bh)
+            edraw.ellipse([_cx - _rw, _cy - _rh, _cx + _rw, _cy + _rh], fill=_bc + (255,), outline=(255, 255, 255, 255), width=4)
+            edraw.line([(_cx, _cy + _rh), (_cx, _cy + _rh + 52)], fill=(90, 60, 90, 255), width=4)
+            edraw.rectangle([_cx - 14, _cy + _rh + 52, _cx + 14, _cy + _rh + 74], fill=(180, 140, 90, 255), outline=(120, 85, 40, 255), width=3)
+    elif tpl == "chefs_table":
+        # Chef toque: puffy white hat - three overlapping crowns + band
+        edraw.ellipse([pc - int(sp_sz * 0.20), pc - int(sp_sz * 0.26), pc - int(sp_sz * 0.02), pc - int(sp_sz * 0.04)], fill=(255, 255, 255, 255), outline=(200, 180, 150, 255), width=4)
+        edraw.ellipse([pc - int(sp_sz * 0.10), pc - int(sp_sz * 0.30), pc + int(sp_sz * 0.10), pc - int(sp_sz * 0.06)], fill=(255, 255, 255, 255), outline=(200, 180, 150, 255), width=4)
+        edraw.ellipse([pc + int(sp_sz * 0.02), pc - int(sp_sz * 0.26), pc + int(sp_sz * 0.20), pc - int(sp_sz * 0.04)], fill=(255, 255, 255, 255), outline=(200, 180, 150, 255), width=4)
+        edraw.rounded_rectangle([pc - int(sp_sz * 0.17), pc - int(sp_sz * 0.06), pc + int(sp_sz * 0.17), pc + int(sp_sz * 0.10)], radius=14, fill=(245, 240, 230, 255), outline=(200, 180, 150, 255), width=4)
     else:
         # Studio Pulse — crisp studio condenser microphone icon in center of glowing rings
         mw, mh = 78, 114
@@ -4149,8 +4451,16 @@ try:
         fdraw.ellipse([piv_x - 22, piv_y - 22, piv_x + 22, piv_y + 22], fill=(245, 158, 11, 255), outline=(255, 255, 255, 235), width=4)
         fdraw.ellipse([piv_x - 8, piv_y - 8, piv_x + 8, piv_y + 8], fill=(254, 243, 199, 255))
 
+    if tpl == "chefs_table":
+        # 07/12/2026 (1.0.8.15): heat wisps rising above the prop.
+        for _sx_off in (-70, 0, 70):
+            _sx = prop_cx + _sx_off
+            _sy_top = prop_cy - int(prop_sz * 0.62)
+            fdraw.arc([_sx - 16, _sy_top, _sx + 16, _sy_top + 36], start=110, end=260, fill=(255, 240, 220, 160), width=6)
+            fdraw.arc([_sx - 16, _sy_top + 26, _sx + 16, _sy_top + 62], start=-70, end=80, fill=(255, 240, 220, 160), width=6)
+
     # Draw double-layered studio card border matching LIVE DEMO
-    frame_col_map = {"daily_cafe": (120, 113, 108, 75), "studio_pulse": (45, 212, 191, 165), "sunset_drive": (255, 183, 77, 165), "neon_city": (255, 45, 200, 165), "forest_calm": (134, 239, 172, 165), "ocean_wave": (125, 211, 252, 165), "golden_hour": (146, 110, 60, 120)}
+    frame_col_map = {"daily_cafe": (120, 113, 108, 75), "studio_pulse": (45, 212, 191, 165), "sunset_drive": (255, 183, 77, 165), "neon_city": (255, 45, 200, 165), "forest_calm": (134, 239, 172, 165), "ocean_wave": (125, 211, 252, 165), "golden_hour": (146, 110, 60, 120), "retro_radio": (139, 90, 43, 165), "stage_live": (255, 210, 80, 165), "news_desk": (220, 38, 38, 165), "storybook_kids": (255, 120, 200, 165), "chefs_table": (194, 90, 40, 165)}
     frame_col = frame_col_map.get(tpl, (255, 255, 255, 68))
     fdraw.rounded_rectangle([18, 18, W - 18, H - 18], radius=36, outline=frame_col, width=4)
     fdraw.rounded_rectangle([24, 24, W - 24, H - 24], radius=32, outline=(255, 255, 255, 22), width=2)
@@ -4166,6 +4476,11 @@ try:
         "forest_calm": "Forest Calm",
         "ocean_wave": "Ocean Wave",
         "golden_hour": "Golden Hour",
+        "retro_radio": "Retro Radio",
+        "stage_live": "Stage Live",
+        "news_desk": "News Desk",
+        "storybook_kids": "Storybook Kids",
+        "chefs_table": "Chef's Table",
     }
     header_title = (title_txt or "").strip() or default_titles.get(tpl, "CONVERSATION")
     try:
@@ -4173,10 +4488,30 @@ try:
         f_title = ImageFont.truetype(font_cand, 42 if W >= 1080 else 32)
     except Exception:
         f_title = ImageFont.load_default()
+    # 07/12/2026 (1.0.8.15): per-template title fonts - Retro Radio uses a serif (Georgia Bold), Storybook Kids a round playful face (Comic Sans MS Bold).
+    title_font_map = {"retro_radio": ["C:/Windows/Fonts/georgiab.ttf", "/System/Library/Fonts/Supplemental/Georgia.ttf"], "storybook_kids": ["C:/Windows/Fonts/comicbd.ttf", "C:/Windows/Fonts/comic.ttf"]}
+    if tpl in title_font_map:
+        for _tf in title_font_map[tpl]:
+            if os.path.isfile(_tf):
+                try:
+                    f_title = ImageFont.truetype(_tf, 42 if W >= 1080 else 32)
+                    break
+                except Exception:
+                    pass
 
-    title_col_map = {"daily_cafe": (28, 25, 23, 255), "studio_pulse": (56, 189, 248, 255), "sunset_drive": (48, 24, 40, 255), "neon_city": (255, 77, 216, 255), "forest_calm": (255, 255, 255, 255), "ocean_wave": (255, 255, 255, 255), "golden_hour": (60, 45, 20, 255)}
+    title_col_map = {"daily_cafe": (28, 25, 23, 255), "studio_pulse": (56, 189, 248, 255), "sunset_drive": (48, 24, 40, 255), "neon_city": (255, 77, 216, 255), "forest_calm": (255, 255, 255, 255), "ocean_wave": (255, 255, 255, 255), "golden_hour": (60, 45, 20, 255), "retro_radio": (255, 240, 220, 255), "stage_live": (255, 220, 130, 255), "news_desk": (255, 255, 255, 255), "storybook_kids": (60, 45, 80, 255), "chefs_table": (255, 245, 230, 255)}
     title_col = title_col_map.get(tpl, (248, 250, 252, 255))
     fdraw.text((64, 54), header_title, font=f_title, fill=title_col)
+    if tpl == "news_desk":
+        # 07/12/2026 (1.0.8.15): news lower-third - red strip with LIVE bug, below the caption pill.
+        _lt_y0, _lt_y1 = int(H * 0.935), int(H * 0.975)
+        fdraw.rounded_rectangle([int(W * 0.06), _lt_y0, int(W * 0.94), _lt_y1], radius=10, fill=(198, 12, 48, 235))
+        try:
+            _f_live = ImageFont.truetype(font_cand, 30 if W >= 1080 else 24)
+        except Exception:
+            _f_live = f_title
+        fdraw.ellipse([int(W * 0.09), _lt_y0 + 10, int(W * 0.09) + 20, _lt_y0 + 30], fill=(255, 255, 255, 255))
+        fdraw.text((int(W * 0.09) + 32, _lt_y0 + 4), "LIVE", font=_f_live, fill=(255, 255, 255, 255))
 
     if logo_path and os.path.isfile(logo_path):
         try:
@@ -4217,6 +4552,22 @@ try:
             fdraw.ellipse([bx - 14, by - 14, bx + 14, by + 14], outline=(146, 110, 60, 255), width=3)
             fdraw.line([(bx, by), (bx, by - 9)], fill=(120, 88, 40, 255), width=3)
             fdraw.line([(bx, by), (bx + 7, by + 4)], fill=(120, 88, 40, 255), width=3)
+        elif tpl == "retro_radio":
+            fdraw.rounded_rectangle([bx - 15, by - 8, bx + 15, by + 12], radius=5, fill=(139, 90, 43, 245))
+            fdraw.ellipse([bx - 6, by - 3, bx + 6, by + 9], fill=(255, 220, 150, 255))
+            fdraw.line([(bx + 8, by - 8), (bx + 16, by - 20)], fill=(90, 55, 25, 255), width=3)
+        elif tpl == "stage_live":
+            fdraw.polygon([(bx, by - 16), (bx - 12, by + 12), (bx + 12, by + 12)], fill=(255, 210, 80, 245))
+            fdraw.ellipse([bx - 4, by - 4, bx + 4, by + 4], fill=(255, 255, 255, 255))
+        elif tpl == "news_desk":
+            fdraw.ellipse([bx - 8, by - 8, bx + 8, by + 8], fill=(220, 38, 38, 255))
+            fdraw.rectangle([bx - 14, by + 12, bx + 14, by + 18], fill=(30, 80, 180, 255))
+        elif tpl == "storybook_kids":
+            fdraw.ellipse([bx - 11, by - 14, bx + 11, by + 8], fill=(255, 120, 200, 245))
+            fdraw.line([(bx, by + 8), (bx, by + 20)], fill=(90, 60, 90, 255), width=3)
+        elif tpl == "chefs_table":
+            fdraw.ellipse([bx - 13, by - 12, bx + 13, by - 2], fill=(255, 255, 255, 245))
+            fdraw.rectangle([bx - 12, by - 2, bx + 12, by + 10], fill=(245, 240, 230, 245))
         else:
             fdraw.ellipse([bx - 16, by - 16, bx + 16, by + 16], fill=(24, 24, 28, 245), outline=(255, 255, 255, 220), width=3)
             fdraw.ellipse([bx - 6, by - 6, bx + 6, by + 6], fill=(249, 115, 22, 255))
@@ -4230,8 +4581,8 @@ try:
         py1 = py0 + pill_h
         # Soft drop shadow under caption pill
         fdraw.rounded_rectangle([px0, py0 + 6, px0 + pill_w, py1 + 6], radius=pill_h // 2, fill=(0, 0, 0, 75))
-        pill_bg_map = {"daily_cafe": (28, 25, 23, 185), "vinyl_vibes": (12, 14, 22, 190), "after_dark": (12, 14, 22, 190), "studio_pulse": (9, 16, 32, 195), "sunset_drive": (60, 20, 40, 190), "neon_city": (16, 8, 32, 190), "forest_calm": (8, 32, 20, 190), "ocean_wave": (6, 28, 56, 190), "golden_hour": (60, 45, 20, 185)}
-        pill_bdr_map = {"daily_cafe": (180, 83, 9, 130), "vinyl_vibes": (255, 255, 255, 70), "after_dark": (250, 204, 21, 95), "studio_pulse": (56, 189, 248, 125), "sunset_drive": (255, 183, 77, 130), "neon_city": (255, 45, 200, 125), "forest_calm": (134, 239, 172, 125), "ocean_wave": (125, 211, 252, 125), "golden_hour": (180, 140, 70, 130)}
+        pill_bg_map = {"daily_cafe": (28, 25, 23, 185), "vinyl_vibes": (12, 14, 22, 190), "after_dark": (12, 14, 22, 190), "studio_pulse": (9, 16, 32, 195), "sunset_drive": (60, 20, 40, 190), "neon_city": (16, 8, 32, 190), "forest_calm": (8, 32, 20, 190), "ocean_wave": (6, 28, 56, 190), "golden_hour": (60, 45, 20, 185), "retro_radio": (40, 25, 15, 190), "stage_live": (12, 8, 28, 190), "news_desk": (10, 20, 50, 195), "storybook_kids": (60, 45, 80, 185), "chefs_table": (60, 30, 12, 190)}
+        pill_bdr_map = {"daily_cafe": (180, 83, 9, 130), "vinyl_vibes": (255, 255, 255, 70), "after_dark": (250, 204, 21, 95), "studio_pulse": (56, 189, 248, 125), "sunset_drive": (255, 183, 77, 130), "neon_city": (255, 45, 200, 125), "forest_calm": (134, 239, 172, 125), "ocean_wave": (125, 211, 252, 125), "golden_hour": (180, 140, 70, 130), "retro_radio": (255, 190, 90, 130), "stage_live": (255, 210, 80, 125), "news_desk": (220, 38, 38, 130), "storybook_kids": (255, 120, 200, 130), "chefs_table": (255, 140, 60, 130)}
         pill_bg = pill_bg_map.get(tpl, (9, 16, 32, 195))
         pill_bdr = pill_bdr_map.get(tpl, (56, 189, 248, 125))
         fdraw.rounded_rectangle([px0, py0, px0 + pill_w, py1], radius=pill_h // 2, fill=pill_bg, outline=pill_bdr, width=3)
@@ -4467,7 +4818,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     enc_flags = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "22", "-pix_fmt", "yuv420p"]
     enc_label = "LIBX264"
     for ename, eflags in [
-        ("NVENC", ["-c:v", "h264_nvenc", "-preset", "p2", "-cq", "23", "-pix_fmt", "yuv420p"]),
+        ("NVENC", ["-c:v", "h264_nvenc", "-preset", "p1", "-bf", "0", "-cq", "23", "-pix_fmt", "yuv420p"] if RENDER_SPEED == "fast" else ["-c:v", "h264_nvenc", "-preset", "p2", "-cq", "23", "-pix_fmt", "yuv420p"]),
         ("AMF", ["-c:v", "h264_amf", "-quality", "speed", "-rc", "cqp", "-qp_i", "23", "-qp_p", "23", "-pix_fmt", "yuv420p"]),
         ("QSV", ["-c:v", "h264_qsv", "-global_quality", "23", "-pix_fmt", "yuv420p"]),
         ("VIDEOTOOLBOX", ["-c:v", "h264_videotoolbox", "-b:v", "6M", "-pix_fmt", "yuv420p"]),
@@ -4479,8 +4830,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             break
 
     print(f"PROGRESS:70:Rendering animated waveform & spinning theme video ({enc_label})...", flush=True)
-    wave_col_map = {"daily_cafe": (180, 83, 9), "vinyl_vibes": (255, 255, 255), "after_dark": (253, 224, 71), "studio_pulse": (56, 189, 248), "sunset_drive": (255, 183, 77), "neon_city": (255, 45, 200), "forest_calm": (170, 230, 160), "ocean_wave": (190, 230, 250), "golden_hour": (150, 105, 45)}
-    spin_map = {"vinyl_vibes": "1.8", "daily_cafe": "0.55", "after_dark": "0.35", "studio_pulse": "1.1", "sunset_drive": "0.5", "neon_city": "1.6", "forest_calm": "0.4", "ocean_wave": "0.7", "golden_hour": "0.45"}
+    wave_col_map = {"daily_cafe": (180, 83, 9), "vinyl_vibes": (255, 255, 255), "after_dark": (253, 224, 71), "studio_pulse": (56, 189, 248), "sunset_drive": (255, 183, 77), "neon_city": (255, 45, 200), "forest_calm": (170, 230, 160), "ocean_wave": (190, 230, 250), "golden_hour": (150, 105, 45), "retro_radio": (255, 190, 90), "stage_live": (255, 210, 80), "news_desk": (255, 70, 70), "storybook_kids": (255, 120, 200), "chefs_table": (255, 140, 60)}
+    spin_map = {"vinyl_vibes": "1.8", "daily_cafe": "0.55", "after_dark": "0.35", "studio_pulse": "1.1", "sunset_drive": "0.5", "neon_city": "1.6", "forest_calm": "0.4", "ocean_wave": "0.7", "golden_hour": "0.45", "retro_radio": "0.45", "stage_live": "1.4", "news_desk": "0.9", "storybook_kids": "0.7", "chefs_table": "0.6"}
     w_r, w_g, w_b = wave_col_map.get(tpl, (56, 189, 248))
     spin_speed = spin_map.get(tpl, "1.1")
     tmp_out = os.path.join(tmp_dir, "ag_rendered.mp4")
@@ -4584,7 +4935,7 @@ finally:
             &cfg.ag_aspect,
             &cfg.ag_title,
             &cfg.ag_logo_path,
-            &cfg.ag_bg_path,
+            &bg_arg,
             cap_s,
             &cfg.ag_translate_to,
             &cfg.ai_tier,
@@ -5401,8 +5752,8 @@ try:
     enc_flags = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p"]
     enc_label = "LIBX264"
     for ename, eflags in [
-        ("NVENC", ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "21", "-pix_fmt", "yuv420p"]),
-        ("AMF", ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp", "-qp_i", "21", "-qp_p", "21", "-pix_fmt", "yuv420p"]),
+        ("NVENC", ["-c:v", "h264_nvenc", "-preset", "p1", "-bf", "0", "-cq", "21", "-pix_fmt", "yuv420p"] if RENDER_SPEED == "fast" else ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "21", "-pix_fmt", "yuv420p"]),
+        ("AMF", ["-c:v", "h264_amf", "-quality", "speed", "-rc", "cqp", "-qp_i", "21", "-qp_p", "21", "-pix_fmt", "yuv420p"] if RENDER_SPEED == "fast" else ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp", "-qp_i", "21", "-qp_p", "21", "-pix_fmt", "yuv420p"]),
         ("QSV", ["-c:v", "h264_qsv", "-global_quality", "21", "-pix_fmt", "yuv420p"]),
         ("VIDEOTOOLBOX", ["-c:v", "h264_videotoolbox", "-b:v", "6M", "-pix_fmt", "yuv420p"]),
     ]:
@@ -6118,7 +6469,7 @@ mod tests {
     }
 
     #[test]
-    fn audiogram_tpl_from_target_maps_all_nine_templates() {
+    fn audiogram_tpl_from_target_maps_all_fourteen_templates() {
         assert_eq!(audiogram_tpl_from_target("ag_daily_cafe", "daily_cafe"), "daily_cafe");
         assert_eq!(audiogram_tpl_from_target("ag_vinyl_vibes", "daily_cafe"), "vinyl_vibes");
         assert_eq!(audiogram_tpl_from_target("ag_after_dark", "daily_cafe"), "after_dark");
@@ -6129,6 +6480,25 @@ mod tests {
         assert_eq!(audiogram_tpl_from_target("ag_forest_calm", "daily_cafe"), "forest_calm");
         assert_eq!(audiogram_tpl_from_target("ag_ocean_wave", "daily_cafe"), "ocean_wave");
         assert_eq!(audiogram_tpl_from_target("ag_golden_hour", "daily_cafe"), "golden_hour");
+        // 07/12/2026 - 1.0.8.15: 5 new creative templates (Ken approved all 5 names).
+        assert_eq!(audiogram_tpl_from_target("ag_retro_radio", "daily_cafe"), "retro_radio");
+        assert_eq!(audiogram_tpl_from_target("ag_stage_live", "daily_cafe"), "stage_live");
+        assert_eq!(audiogram_tpl_from_target("ag_news_desk", "daily_cafe"), "news_desk");
+        assert_eq!(audiogram_tpl_from_target("ag_storybook_kids", "daily_cafe"), "storybook_kids");
+        assert_eq!(audiogram_tpl_from_target("ag_chefs_table", "daily_cafe"), "chefs_table");
+    }
+
+    #[test]
+    fn audiogram_bg_filename_maps_new_templates_only() {
+        // 07/12/2026 - 1.0.8.15: only the 5 new templates have AI photos.
+        assert_eq!(audiogram_bg_filename("retro_radio"), Some("retro-radio.jpg"));
+        assert_eq!(audiogram_bg_filename("stage_live"), Some("stage-live.jpg"));
+        assert_eq!(audiogram_bg_filename("news_desk"), Some("news-desk.jpg"));
+        assert_eq!(audiogram_bg_filename("storybook_kids"), Some("storybook-kids.jpg"));
+        assert_eq!(audiogram_bg_filename("chefs_table"), Some("chefs-table.jpg"));
+        assert_eq!(audiogram_bg_filename("sunset_drive"), None);
+        assert_eq!(audiogram_bg_filename("studio_pulse"), None);
+        assert_eq!(audiogram_bg_filename("unknown_tpl"), None);
     }
 
     #[test]

@@ -393,6 +393,36 @@ main {
   border: 1px solid rgba(120, 88, 40, .25);
 }
 
+.ag-art-radio {
+  background: linear-gradient(145deg, #4a2c14 0%, #8b5a2b 60%, #c89b6a 100%);
+  color: #ffedd5;
+  border: 1px solid rgba(255, 190, 90, .35);
+}
+
+.ag-art-stage {
+  background: linear-gradient(145deg, #0a0a12 0%, #1a1030 60%, #3a1a5a 100%);
+  color: #fde68a;
+  border: 1px solid rgba(255, 210, 80, .35);
+}
+
+.ag-art-news {
+  background: linear-gradient(145deg, #0a1a3c 0%, #123a7a 60%, #2a5a9a 100%);
+  color: #fff;
+  border: 1px solid rgba(220, 38, 38, .45);
+}
+
+.ag-art-kids {
+  background: linear-gradient(145deg, #fff4d6 0%, #ffd9e8 55%, #c8e8ff 100%);
+  color: #3c2a50;
+  border: 1px solid rgba(255, 120, 200, .35);
+}
+
+.ag-art-chef {
+  background: linear-gradient(145deg, #5a1e08 0%, #c25e1e 60%, #e8a34c 100%);
+  color: #fff7ed;
+  border: 1px solid rgba(255, 140, 60, .35);
+}
+
 .ag-tpl-badge-top {
   position: absolute;
   top: 6px;
@@ -437,6 +467,11 @@ main {
 .ag-art-forest .ag-mini-wave span { background: #86efac; }
 .ag-art-ocean .ag-mini-wave span { background: #bae6fd; }
 .ag-art-golden .ag-mini-wave span { background: #92600a; }
+.ag-art-radio .ag-mini-wave span { background: #ffbe5a; }
+.ag-art-stage .ag-mini-wave span { background: #ffd250; }
+.ag-art-news .ag-mini-wave span { background: #ff4646; }
+.ag-art-kids .ag-mini-wave span { background: #ff78c8; }
+.ag-art-chef .ag-mini-wave span { background: #ff8c3c; }
 
 .w-b1 { height: 6px; }
 .w-b2 { height: 14px; }

@@ -1252,6 +1252,16 @@ main { flex:1; padding:8px 18px 18px 12px; overflow-y:auto; }
                   </div>
                   <button class="toggle" id="tgl-ai-dub-cloud-only" aria-pressed="false"><span class="knob"></span></button>
                 </div>
+                <div class="row">
+                  <div>
+                    <div class="row-title">Render Speed</div>
+                    <div class="row-sub">Fast uses quicker encoder presets (NVENC p1, AMF speed) and GPU caption overlay on Nvidia. Balanced keeps the current quality presets.</div>
+                  </div>
+                  <select id="sel-ai-render-speed">
+                    <option value="balanced">Balanced</option>
+                    <option value="fast">Fast</option>
+                  </select>
+                </div>
               </div>
             </div>
 
@@ -1759,6 +1769,61 @@ main { flex:1; padding:8px 18px 18px 12px; overflow-y:auto; }
                     </div>
                   </div>
                   <div class="ag-tpl-name">Golden Hour</div>
+                </div>
+                <div class="ag-tpl-card" data-tpl="retro_radio">
+                  <div class="ag-tpl-art ag-art-radio">
+                    <div class="ag-tpl-badge-top">Retro Radio</div>
+                    <div class="ag-tpl-corner-ico">&#128251;</div>
+                    <div class="ag-tpl-quote">"warm wood, dials &amp; late night stories..."</div>
+                    <div class="ag-mini-wave">
+                      <span class="w-b1"></span><span class="w-b2"></span><span class="w-b3"></span><span class="w-b4"></span><span class="w-b5"></span><span class="w-b6"></span><span class="w-b7"></span>
+                    </div>
+                  </div>
+                  <div class="ag-tpl-name">Retro Radio</div>
+                </div>
+                <div class="ag-tpl-card" data-tpl="stage_live">
+                  <div class="ag-tpl-art ag-art-stage">
+                    <div class="ag-tpl-badge-top">Stage Live</div>
+                    <div class="ag-tpl-corner-ico">&#127908;</div>
+                    <div class="ag-tpl-quote">"spotlights, live music &amp; encore talks..."</div>
+                    <div class="ag-mini-wave">
+                      <span class="w-b2"></span><span class="w-b4"></span><span class="w-b3"></span><span class="w-b6"></span><span class="w-b5"></span><span class="w-b4"></span><span class="w-b2"></span>
+                    </div>
+                  </div>
+                  <div class="ag-tpl-name">Stage Live</div>
+                </div>
+                <div class="ag-tpl-card" data-tpl="news_desk">
+                  <div class="ag-tpl-art ag-art-news">
+                    <div class="ag-tpl-badge-top">NEWS DESK</div>
+                    <div class="ag-tpl-corner-ico">&#128250;</div>
+                    <div class="ag-tpl-quote">"breaking news &amp; sharp commentary..."</div>
+                    <div class="ag-mini-wave">
+                      <span class="w-b1"></span><span class="w-b2"></span><span class="w-b3"></span><span class="w-b4"></span><span class="w-b5"></span><span class="w-b6"></span><span class="w-b7"></span>
+                    </div>
+                  </div>
+                  <div class="ag-tpl-name">News Desk</div>
+                </div>
+                <div class="ag-tpl-card" data-tpl="storybook_kids">
+                  <div class="ag-tpl-art ag-art-kids">
+                    <div class="ag-tpl-badge-top">Storybook Kids</div>
+                    <div class="ag-tpl-corner-ico">&#127752;</div>
+                    <div class="ag-tpl-quote">"balloons, rainbows &amp; bedtime tales..."</div>
+                    <div class="ag-mini-wave">
+                      <span class="w-b1"></span><span class="w-b2"></span><span class="w-b3"></span><span class="w-b4"></span><span class="w-b5"></span><span class="w-b6"></span><span class="w-b7"></span>
+                    </div>
+                  </div>
+                  <div class="ag-tpl-name">Storybook Kids</div>
+                </div>
+                <div class="ag-tpl-card" data-tpl="chefs_table">
+                  <div class="ag-tpl-art ag-art-chef">
+                    <div class="ag-tpl-badge-top">Chef's Table</div>
+                    <div class="ag-tpl-corner-ico">&#128104;&#8205;&#127859;</div>
+                    <div class="ag-tpl-quote">"warm kitchens, fresh herbs &amp; tasty talks..."</div>
+                    <div class="ag-mini-wave">
+                      <span class="w-b1"></span><span class="w-b2"></span><span class="w-b3"></span><span class="w-b4"></span><span class="w-b5"></span><span class="w-b6"></span><span class="w-b7"></span>
+                    </div>
+                  </div>
+                  <div class="ag-tpl-name">Chef's Table</div>
                 </div>
               </div>
               <div class="ag-live-stage-wrap">
@@ -3438,7 +3503,7 @@ main { flex:1; padding:8px 18px 18px 12px; overflow-y:auto; }
             <div class="step-num">5</div>
             <div class="step-content">
               <div class="step-title" data-i18n="aig_f5_title">📻 1-Click Animated Waveform Audiogram (4 Studio Templates)</div>
-              <div class="step-desc" data-i18n-html="aig_f5_desc"><b>Input:</b> Any Audio file (<code>.mp3, .wav, .flac, .m4a, .ogg</code>) → <b>Ctrl + G</b> → click <b>Audiogram</b>.<br>• Renders real-time acoustic spectrum video in <b>1:1</b>, <b>9:16</b>, or <b>16:9</b> with 9 templates (<b>Daily Cafe, Vinyl Vibes, After Dark, Studio Pulse, Sunset Drive, Neon City, Forest Calm, Ocean Wave, Golden Hour</b>) + auto-transcribed synced lyrics.</div>
+              <div class="step-desc" data-i18n-html="aig_f5_desc"><b>Input:</b> Any Audio file (<code>.mp3, .wav, .flac, .m4a, .ogg</code>) → <b>Ctrl + G</b> → click <b>Audiogram</b>.<br>• Renders real-time acoustic spectrum video in <b>1:1</b>, <b>9:16</b>, or <b>16:9</b> with 14 templates (<b>Daily Cafe, Vinyl Vibes, After Dark, Studio Pulse, Sunset Drive, Neon City, Forest Calm, Ocean Wave, Golden Hour, Retro Radio, Stage Live, News Desk, Storybook Kids, Chef's Table</b>) + auto-transcribed synced lyrics.</div>
             </div>
           </div>
         </div>

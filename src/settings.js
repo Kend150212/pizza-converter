@@ -1093,6 +1093,8 @@ async function init() {
   if (tglDub) setToggle(tglDub, cfg.ai_dubbing_enabled !== false);
   const tglDubCloudOnly = document.getElementById('tgl-ai-dub-cloud-only');
   if (tglDubCloudOnly) setToggle(tglDubCloudOnly, cfg.ai_dubbing_cloud_only === true);
+  const selRenderSpeed = document.getElementById('sel-ai-render-speed');
+  if (selRenderSpeed) selRenderSpeed.value = cfg.render_speed || 'balanced';
   const selCtx = document.getElementById('sel-ai-dub-context');
   if (selCtx) selCtx.value = cfg.ai_dub_context || 'auto';
   window.LATEST_AI_CFG = cfg;
@@ -1786,6 +1788,13 @@ setTimeout(() => {
       setToggle(el, c.ai_dubbing_cloud_only === true);
     });
   }
+  const selRenderSpeedEl = document.getElementById('sel-ai-render-speed');
+  if (selRenderSpeedEl) {
+    selRenderSpeedEl.addEventListener('change', async (e) => {
+      const c = await invoke('set_ai_highlight_config', { renderSpeed: e.target.value });
+      e.target.value = c.render_speed || 'balanced';
+    });
+  }
   const selDubCtx = document.getElementById('sel-ai-dub-context');
   if (selDubCtx) {
     selDubCtx.addEventListener('change', async (e) => {
@@ -1944,6 +1953,11 @@ function updateAudiogramLiveDemo() {
     forest_calm: { cls: 'ag-art-forest', name: 'Forest Calm', ico: '🌿', quote: '"breathe deep, slow down, listen..."' },
     ocean_wave: { cls: 'ag-art-ocean', name: 'Ocean Wave', ico: '🌊', quote: '"stories that drift like the tide..."' },
     golden_hour: { cls: 'ag-art-golden', name: 'Golden Hour', ico: '🎙️', quote: '"vintage voices & timeless tales..."' },
+    retro_radio: { cls: 'ag-art-radio', name: 'Retro Radio', ico: '📻', quote: '"warm wood, dials & late night stories..."' },
+    stage_live: { cls: 'ag-art-stage', name: 'Stage Live', ico: '🎤', quote: '"spotlights, live music & encore talks..."' },
+    news_desk: { cls: 'ag-art-news', name: 'News Desk', ico: '📺', quote: '"breaking news & sharp commentary..."' },
+    storybook_kids: { cls: 'ag-art-kids', name: 'Storybook Kids', ico: '🌈', quote: '"balloons, rainbows & bedtime tales..."' },
+    chefs_table: { cls: 'ag-art-chef', name: 'Chef\'s Table', ico: '👨‍🍳', quote: '"warm kitchens, fresh herbs & tasty talks..."' },
   };
   const info = artMap[tpl] || artMap.daily_cafe;
 
@@ -5328,7 +5342,7 @@ window.addEventListener('resize', function () { if (bcEdCtx) renderBcEditor(bcEd
       desc: 'Polishes and translates synced lyric/podcast captions for studio waveform audiogram videos.',
       modality: 'text',
       defaultProvider: 'gemini',
-      wheelTargets: ['ai_audiogram', 'ag_daily_cafe', 'ag_vinyl_vibes', 'ag_after_dark', 'ag_studio_pulse', 'ag_sunset_drive', 'ag_neon_city', 'ag_forest_calm', 'ag_ocean_wave', 'ag_golden_hour'],
+      wheelTargets: ['ai_audiogram', 'ag_daily_cafe', 'ag_vinyl_vibes', 'ag_after_dark', 'ag_studio_pulse', 'ag_sunset_drive', 'ag_neon_city', 'ag_forest_calm', 'ag_ocean_wave', 'ag_golden_hour', 'ag_retro_radio', 'ag_stage_live', 'ag_news_desk', 'ag_storybook_kids', 'ag_chefs_table'],
       defaultOptions: {
         tone: 'Natural & Conversational',
         rules: 'Continuous flow without Chapter labels; natural spoken rhythm',
