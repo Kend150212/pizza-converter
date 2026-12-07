@@ -232,6 +232,92 @@ class TestSmartCutOneClick(unittest.TestCase):
         self.assertIn('id="montage-pane-history"', html)
         self.assertIn('id="montage-aspect-segmented"', html)
 
+    def test_advanced_keeps_every_control(self):
+        # 07/12/2026 10:15 ET (Ken clarification): Smart Cut simplification is
+        # UI-only - the Advanced panel must keep EVERY pre-change control:
+        # 3 director modes, 4 story arcs, 7 AI providers, Max Silence Gap,
+        # logo position, 8 caption styles, intro/outro files, and Card 6
+        # CapCut (7 languages, 6 voices, 4 highlight colors, 2 targets).
+        # Any control missing here is a FAIL, not a simplification.
+        html = read(os.path.join(SRC, "settings.html"))
+        wi = html.index('id="montage-advanced-wrap"')
+        start = html.rfind("<div", 0, wi)
+        depth = 0
+        end = None
+        for m in re.finditer(r"<(/?)div\b[^>]*>", html[start:]):
+            depth += 1 if m.group(1) == "" else -1
+            if depth == 0:
+                end = start + m.end()
+                break
+        self.assertIsNotNone(end, "Advanced wrap div never closes")
+        inside = html[start:end]
+        expected_ids = {
+            "montage-advanced-wrap", "card-montage-director",
+            "montage-director-mode-segmented", "row-montage-story-arc",
+            "sel-montage-story-arc", "row-montage-ai-provider",
+            "sel-montage-ai-provider", "row-montage-ai-key",
+            "montage-vault-status-pill", "btn-montage-goto-cloudai",
+            "tgl-montage-cut-fillers", "tgl-montage-cut-stutters",
+            "inp-montage-max-silence", "tgl-montage-logo-enable",
+            "row-montage-logo-file", "inp-montage-logo-path",
+            "btn-montage-browse-logo", "btn-montage-clear-logo",
+            "row-montage-logo-params", "sel-montage-logo-pos",
+            "rng-montage-logo-scale", "lbl-montage-logo-scale",
+            "rng-montage-logo-opacity", "lbl-montage-logo-opacity",
+            "tgl-montage-caption-enable", "row-montage-caption-style",
+            "montage-cap-chips", "row-montage-caption-srt",
+            "inp-montage-srt-path", "btn-montage-browse-srt",
+            "btn-montage-clear-srt", "tgl-montage-intro-enable",
+            "row-montage-intro-file", "inp-montage-intro-path",
+            "btn-montage-browse-intro", "btn-montage-clear-intro",
+            "tgl-montage-outro-enable", "row-montage-outro-file",
+            "inp-montage-outro-path", "btn-montage-browse-outro",
+            "btn-montage-clear-outro", "btn-montage-start-batch",
+            "btn-montage-pick-folder", "card-script-capcut-director",
+            "sd-folder-summary", "inp-sd-folder-path",
+            "btn-sd-pick-folder", "sd-script-source-badge",
+            "txt-sd-script", "sel-sd-lang", "sel-sd-voice",
+            "sel-sd-highlight", "sel-sd-target",
+            "btn-sd-generate-draft", "btn-sd-open-draft",
+            "sd-result-banner",
+        }
+        found_ids = set(re.findall(r'id="([^"]+)"', inside))
+        self.assertEqual(found_ids, expected_ids,
+                         f"Advanced wrap id diff: missing={expected_ids - found_ids} "
+                         f"extra={found_ids - expected_ids}")
+
+        def selopts(sid):
+            m = re.search(r'<select[^>]*id="%s"[^>]*>(.*?)</select>' % sid,
+                          inside, re.S)
+            self.assertIsNotNone(m, f"select {sid} missing from Advanced")
+            return re.findall(r'<option[^>]*value="([^"]*)"', m.group(1))
+
+        self.assertEqual(selopts("sel-montage-story-arc"),
+                         ["viral_reel", "vlog_life", "product_unboxing",
+                          "cinematic"])
+        self.assertEqual(selopts("sel-montage-ai-provider"),
+                         ["gemini", "openai", "meta", "claude", "openrouter",
+                          "deepseek", "local_offline"])
+        self.assertEqual(selopts("sel-montage-logo-pos"),
+                         ["top-right", "top-left", "bottom-right",
+                          "bottom-left"])
+        self.assertEqual(selopts("sel-sd-lang"),
+                         ["en", "vi", "ja", "zh", "ko", "es", "fr"])
+        self.assertEqual(selopts("sel-sd-voice"),
+                         ["auto", "andrew", "ava", "brian", "namminh",
+                          "hoaimy"])
+        self.assertEqual(selopts("sel-sd-highlight"),
+                         ["#FACC15", "#38BDF8", "#4ADE80", "#FB7185"])
+        self.assertEqual(selopts("sel-sd-target"), ["capcut", "project"])
+        modes = re.findall(r'data-mode="([^"]*)"', inside)
+        self.assertEqual(modes, ["smart_story", "script_match",
+                                 "filename_order"])
+        chips = re.findall(r'data-(?:style|cap-style|value)="([^"]*)"',
+                           inside[inside.index('id="montage-cap-chips"'):])
+        self.assertEqual(chips[:8], ["beasty", "roleplay", "popline",
+                                     "deep_diver", "one_punch", "glow",
+                                     "classic", "netflix"])
+
     def test_defaults_unchanged_and_toggle_wired(self):
         js = read(os.path.join(SRC, "settings.js"))
         for default in ("aspect: '16:9',", "cut_fillers: true,", "cut_stutters: true,",
