@@ -72,6 +72,10 @@ from test_10815 import (
     TestDetectBestH264Encoder, TestDetectCudaOverlay, TestBuildCudaBurnCmd,
     TestRenderSpeedWiring, TestAudiogramFourteenWiring, TestAudiogramAIRenders,
 )
+# 07/12/2026 - 1.0.8.16: Audiogram picker + LIVE DEMO show the AI photos (Ken order).
+from test_10816 import (
+    TestAudiogramPhotoCommand, TestAudiogramPhotoPicker, TestAudiogramPhotoFallback,
+)
 
 def run_suite(tiers=None, verbose=False, json_output=False):
     suite = unittest.TestSuite()
@@ -100,7 +104,8 @@ def run_suite(tiers=None, verbose=False, json_output=False):
                 TestVoiceApiRemoved, TestAudiogramTemplatesWiring,
                 TestAudiogramCanvasRenders, TestSmartCutOneClick,
                 TestDetectBestH264Encoder, TestDetectCudaOverlay, TestBuildCudaBurnCmd,
-                TestRenderSpeedWiring, TestAudiogramFourteenWiring, TestAudiogramAIRenders):
+                TestRenderSpeedWiring, TestAudiogramFourteenWiring, TestAudiogramAIRenders,
+                TestAudiogramPhotoCommand, TestAudiogramPhotoPicker, TestAudiogramPhotoFallback):
         tier5_suite.addTests(loader.loadTestsFromTestCase(_tc))
 
     tier_map = {

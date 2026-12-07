@@ -1930,6 +1930,36 @@ setTimeout(() => {
 }
 
 
+// ---- 07/12/2026 - 1.0.8.16: AI photos on audiogram picker cards + LIVE DEMO ----
+// The 5 new templates ship with real AI background photos (bundled in the
+// MSIX, used by the render pipeline since 1.0.8.15), but the picker only
+// showed code gradients (Ken 11:43 ET 07/12/2026). Photos arrive from the
+// backend as data URLs; any failure silently keeps the CSS gradient.
+const AG_PHOTO_TEMPLATES = ['retro_radio', 'stage_live', 'news_desk', 'storybook_kids', 'chefs_table'];
+const agBgPhotos = {};
+function applyAudiogramBgPhotos() {
+  document.querySelectorAll('#ag-template-grid .ag-tpl-card').forEach(card => {
+    const url = agBgPhotos[card.dataset.tpl];
+    if (!url) return;
+    const art = card.querySelector('.ag-tpl-art');
+    if (!art) return;
+    art.style.backgroundImage = 'linear-gradient(rgba(0,0,0,0.28), rgba(0,0,0,0.38)), url("' + url + '")';
+    art.style.backgroundSize = 'cover';
+    art.style.backgroundPosition = 'center';
+  });
+  updateAudiogramLiveDemo();
+}
+async function loadAudiogramBgPhotos() {
+  if (typeof invoke !== 'function') return;
+  for (const tpl of AG_PHOTO_TEMPLATES) {
+    try {
+      const url = await invoke('audiogram_template_bg_cmd', { tpl });
+      if (typeof url === 'string' && url.indexOf('data:image/') === 0) agBgPhotos[tpl] = url;
+    } catch (e) { /* keep the CSS gradient fallback */ }
+  }
+  applyAudiogramBgPhotos();
+}
+
 // ---- Live Animated Audiogram Preview Stage updater ----
 function updateAudiogramLiveDemo() {
   const canvas = document.getElementById('ag-live-canvas');
@@ -1962,6 +1992,19 @@ function updateAudiogramLiveDemo() {
   const info = artMap[tpl] || artMap.daily_cafe;
 
   canvas.className = 'ag-live-canvas ' + info.cls + (asp === '9:16' ? ' aspect-9-16' : (asp === '16:9' ? ' aspect-16-9' : ''));
+  // 07/12/2026 - 1.0.8.16: show the AI photo on the LIVE DEMO when the
+  // selected template has one (Ken: demo showed only the gradient).
+  // Inline background overrides the class gradient; cleared otherwise.
+  const demoPhoto = agBgPhotos[tpl];
+  if (demoPhoto) {
+    canvas.style.backgroundImage = 'linear-gradient(rgba(0,0,0,0.25), rgba(0,0,0,0.35)), url("' + demoPhoto + '")';
+    canvas.style.backgroundSize = 'cover';
+    canvas.style.backgroundPosition = 'center';
+  } else {
+    canvas.style.backgroundImage = '';
+    canvas.style.backgroundSize = '';
+    canvas.style.backgroundPosition = '';
+  }
   const titleEl = document.getElementById('ag-demo-title');
   if (titleEl) titleEl.textContent = customTitle || info.name;
   const logoEl = document.getElementById('ag-demo-logo-badge');
@@ -1984,6 +2027,7 @@ if (inpTitleLive) inpTitleLive.addEventListener('input', updateAudiogramLiveDemo
 const tglAgCapLive = document.getElementById('tgl-ag-captions');
 if (tglAgCapLive) tglAgCapLive.addEventListener('click', () => setTimeout(updateAudiogramLiveDemo, 30));
 setTimeout(updateAudiogramLiveDemo, 250);
+loadAudiogramBgPhotos();
 
 
 // ---- Cloud Drop & 1-Click Share (Alt+G) settings & OAuth 2.0 ----

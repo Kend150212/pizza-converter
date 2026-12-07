@@ -292,6 +292,7 @@ pub fn run() {
             ai_studio::detect_ai_hardware,
             ai_studio::prepare_ai_models,
             ai_studio::check_dub_sidecar_cmd,
+            ai_studio::audiogram_template_bg_cmd,
             licensing::is_pro,
             licensing::get_license_status,
             licensing::set_pro,

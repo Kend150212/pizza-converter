@@ -3818,6 +3818,28 @@ pub fn resolve_audiogram_bg(_app: &tauri::AppHandle, tpl: &str, custom_bg: &str)
     src.to_string_lossy().into_owned()
 }
 
+/// 07/12/2026 - 1.0.8.16: returns the bundled AI background photo for one
+/// of the 5 new audiogram templates as a base64 data URL, so the picker
+/// thumbnails + LIVE DEMO show the same photo as the rendered video.
+/// Ken reported 11:43 ET 07/12/2026 that the picker showed only gradients.
+/// Returns None for the 9 gradient-only templates or when the file is
+/// missing - the frontend then keeps the CSS gradient (never a blank card).
+#[tauri::command]
+pub fn audiogram_template_bg_cmd(app: tauri::AppHandle, tpl: &str) -> Option<String> {
+    let path = resolve_audiogram_bg(&app, tpl, "");
+    if path.is_empty() {
+        return None;
+    }
+    audiogram_bg_data_url(std::path::Path::new(&path))
+}
+
+/// Pure helper (unit-testable): image file -> JPEG data URL, resized to
+/// 1024px max by `encode_image_b64` (plenty for a 102px card + 196px demo).
+fn audiogram_bg_data_url(path: &std::path::Path) -> Option<String> {
+    let b64 = crate::cloud_ai::encode_image_b64(path)?;
+    Some(format!("data:image/jpeg;base64,{b64}"))
+}
+
 /// Auto-Generate Animated Audiogram in One Click from any Audio file.
 /// Supports 14 signature templates (`ag_daily_cafe`, `ag_vinyl_vibes`, `ag_after_dark`, `ag_studio_pulse`, `ag_sunset_drive`, `ag_neon_city`, `ag_forest_calm`, `ag_ocean_wave`, `ag_golden_hour`, `ag_retro_radio`, `ag_stage_live`, `ag_news_desk`, `ag_storybook_kids`, `ag_chefs_table`),
 /// custom Logo, Title Overlay, custom Background Image, and AI animated subtitles.
@@ -6499,6 +6521,25 @@ mod tests {
         assert_eq!(audiogram_bg_filename("sunset_drive"), None);
         assert_eq!(audiogram_bg_filename("studio_pulse"), None);
         assert_eq!(audiogram_bg_filename("unknown_tpl"), None);
+    }
+
+    #[test]
+    fn audiogram_bg_data_url_reads_bundled_photo() {
+        // 07/12/2026 - 1.0.8.16: the picker command returns the bundled AI
+        // photo as a data URL. Cover the read+encode path with the real
+        // repo asset; the 9 gradient-only templates are covered by
+        // audiogram_bg_filename returning None (command yields None).
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let photo = root
+            .join("resources")
+            .join("audiogram-bg")
+            .join("retro-radio.jpg");
+        assert!(photo.is_file(), "bundled photo missing: {}", photo.display());
+        let url = audiogram_bg_data_url(&photo).expect("data URL for bundled photo");
+        assert!(url.starts_with("data:image/jpeg;base64,"));
+        assert!(url.len() > 1000);
+        assert!(audiogram_bg_data_url(std::path::Path::new("")).is_none());
+        assert!(audiogram_bg_data_url(&root.join("does-not-exist.jpg")).is_none());
     }
 
     #[test]
