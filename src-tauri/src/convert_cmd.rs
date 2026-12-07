@@ -1224,7 +1224,7 @@ pub fn convert_any_cmd(
                 "cap_beasty" | "cap_popline" | "cap_deep_diver" | "cap_one_punch" | "cap_glow" | "cap_roleplay" => crate::ai_studio::run_ai_burn_captions(&app, item_path, target.as_str())?,
                 s if s.starts_with("dub_") => crate::ai_studio::run_ai_dubbing_task(&app, item_path, s)?,
                 s if s.starts_with("rev_") => crate::ai_studio::run_ai_review_task(&app, item_path, s)?,
-                "ag_daily_cafe" | "ag_vinyl_vibes" | "ag_after_dark" | "ag_studio_pulse" => crate::ai_studio::run_ai_audiogram_task(&app, item_path, target.as_str())?,
+                "ag_daily_cafe" | "ag_vinyl_vibes" | "ag_after_dark" | "ag_studio_pulse" | "ag_sunset_drive" | "ag_neon_city" | "ag_forest_calm" | "ag_ocean_wave" | "ag_golden_hour" => crate::ai_studio::run_ai_audiogram_task(&app, item_path, target.as_str())?,
                 "txt" if matches!(item_path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str(), "srt" | "vtt" | "ass") => crate::ai_studio::run_ai_subtitle_task(&app, item_path, "txt")?,
 
 
@@ -1511,7 +1511,7 @@ pub fn convert_any_cmd(
                 "cap_beasty" | "cap_popline" | "cap_deep_diver" | "cap_one_punch" | "cap_glow" | "cap_roleplay" => crate::ai_studio::run_ai_burn_captions(&app, item_path, target.as_str())?,
                 s if s.starts_with("dub_") => crate::ai_studio::run_ai_dubbing_task(&app, item_path, s)?,
                 s if s.starts_with("rev_") => crate::ai_studio::run_ai_review_task(&app, item_path, s)?,
-                "ag_daily_cafe" | "ag_vinyl_vibes" | "ag_after_dark" | "ag_studio_pulse" => crate::ai_studio::run_ai_audiogram_task(&app, item_path, target.as_str())?,
+                "ag_daily_cafe" | "ag_vinyl_vibes" | "ag_after_dark" | "ag_studio_pulse" | "ag_sunset_drive" | "ag_neon_city" | "ag_forest_calm" | "ag_ocean_wave" | "ag_golden_hour" => crate::ai_studio::run_ai_audiogram_task(&app, item_path, target.as_str())?,
                 "txt" if matches!(item_path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str(), "srt" | "vtt" | "ass") => crate::ai_studio::run_ai_subtitle_task(&app, item_path, "txt")?,
                 "protect" => {
                     let base = crate::config::resolve_output(&app, item_path, "pdf");

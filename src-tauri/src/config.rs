@@ -397,21 +397,6 @@ pub struct AppConfig {
     /// Auto-time-fit for SRT subtitle dubbing (dynamically stretches speech to never overflow cue timeline)
     #[serde(default = "default_true")]
     pub vs_auto_time_fit: bool,
-    /// Voice Studio Local REST API enabled
-    #[serde(default = "default_true")]
-    pub voice_api_enabled: bool,
-    /// Voice Studio Local REST API port (default: 8933)
-    #[serde(default = "default_voice_api_port")]
-    pub voice_api_port: u16,
-    /// Voice Studio Local REST API host ("127.0.0.1" or "0.0.0.0")
-    #[serde(default = "default_voice_api_host")]
-    pub voice_api_host: String,
-    /// Require Bearer Token API Key authentication
-    #[serde(default)]
-    pub voice_api_require_auth: bool,
-    /// JSON list of generated API keys
-    #[serde(default)]
-    pub voice_api_keys_json: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -568,12 +553,6 @@ fn default_vs_speed() -> String {
 }
 fn default_vs_stability() -> u8 {
     85
-}
-fn default_voice_api_port() -> u16 {
-    8933
-}
-fn default_voice_api_host() -> String {
-    "127.0.0.1".into()
 }
 fn default_review_genre() -> String {
     "auto".into()
@@ -844,11 +823,6 @@ impl Default for AppConfig {
             vs_stability: default_vs_stability(),
             vs_profiles_json: String::new(),
             vs_auto_time_fit: true,
-            voice_api_enabled: true,
-            voice_api_port: default_voice_api_port(),
-            voice_api_host: default_voice_api_host(),
-            voice_api_require_auth: false,
-            voice_api_keys_json: String::new(),
         }
     }
 }

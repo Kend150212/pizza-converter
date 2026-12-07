@@ -62,6 +62,11 @@ from test_aria2c_autodownload import (
     TestAria2cReleaseConstantsMirror, TestAria2cVersionOkMirror,
     TestAria2cManagedBinMirror, TestAria2cAutodownloadRustWiring,
 )
+# 07/12/2026 - 1.0.8.14: Voice Local API removed + 5 audiogram templates + Smart Cut one-click (Ken order).
+from test_10814 import (
+    TestVoiceApiRemoved, TestAudiogramTemplatesWiring,
+    TestAudiogramCanvasRenders, TestSmartCutOneClick,
+)
 
 def run_suite(tiers=None, verbose=False, json_output=False):
     suite = unittest.TestSuite()
@@ -86,7 +91,9 @@ def run_suite(tiers=None, verbose=False, json_output=False):
                 TestAria2cReleaseConstantsMirror, TestAria2cVersionOkMirror,
                 TestAria2cManagedBinMirror, TestAria2cAutodownloadRustWiring,
                 TestSelectSegmentsForTarget, TestAutoPaceFactor, TestBuildAtempoChain,
-                TestScaleWordTimestamps, TestParseAutoBuildTargetSecs, TestAutoBuildWiring):
+                TestScaleWordTimestamps, TestParseAutoBuildTargetSecs, TestAutoBuildWiring,
+                TestVoiceApiRemoved, TestAudiogramTemplatesWiring,
+                TestAudiogramCanvasRenders, TestSmartCutOneClick):
         tier5_suite.addTests(loader.loadTestsFromTestCase(_tc))
 
     tier_map = {

@@ -363,6 +363,36 @@ main {
   border: 1px solid rgba(45, 212, 191, .28);
 }
 
+.ag-art-sunset {
+  background: linear-gradient(145deg, #ff8c42 0%, #ff5a78 55%, #5a32a0 100%);
+  color: #fff;
+  border: 1px solid rgba(255, 183, 77, .35);
+}
+
+.ag-art-neon {
+  background: linear-gradient(145deg, #0a0618 0%, #1e0a3c 60%, #3c105a 100%);
+  color: #ff2dc8;
+  border: 1px solid rgba(255, 45, 200, .35);
+}
+
+.ag-art-forest {
+  background: linear-gradient(145deg, #0a281a 0%, #145032 60%, #78b46e 100%);
+  color: #dcfce7;
+  border: 1px solid rgba(134, 239, 172, .35);
+}
+
+.ag-art-ocean {
+  background: linear-gradient(145deg, #062040 0%, #0a5082 60%, #5ab4dc 100%);
+  color: #e0f2fe;
+  border: 1px solid rgba(125, 211, 252, .35);
+}
+
+.ag-art-golden {
+  background: linear-gradient(145deg, #f5e6be 0%, #e6cd96 60%, #c8a564 100%);
+  color: #3c2a10;
+  border: 1px solid rgba(120, 88, 40, .25);
+}
+
 .ag-tpl-badge-top {
   position: absolute;
   top: 6px;
@@ -402,6 +432,11 @@ main {
 
 .ag-art-daily .ag-mini-wave span { background: #b45309; }
 .ag-art-pulse .ag-mini-wave span { background: #2dd4bf; }
+.ag-art-sunset .ag-mini-wave span { background: #ffb74d; }
+.ag-art-neon .ag-mini-wave span { background: #ff2dc8; }
+.ag-art-forest .ag-mini-wave span { background: #86efac; }
+.ag-art-ocean .ag-mini-wave span { background: #bae6fd; }
+.ag-art-golden .ag-mini-wave span { background: #92600a; }
 
 .w-b1 { height: 6px; }
 .w-b2 { height: 14px; }
@@ -511,7 +546,12 @@ main {
 .ag-live-vinyl-wrap,
 .ag-live-cafe-wrap,
 .ag-live-dark-wrap,
-.ag-live-pulse-wrap {
+.ag-live-pulse-wrap,
+.ag-live-sunset-wrap,
+.ag-live-neon-wrap,
+.ag-live-forest-wrap,
+.ag-live-ocean-wrap,
+.ag-live-golden-wrap {
   display: none;
   align-items: center;
   justify-content: center;
@@ -522,6 +562,18 @@ main {
 .ag-art-daily .ag-live-cafe-wrap { display: flex; flex-direction: column; }
 .ag-art-dark .ag-live-dark-wrap { display: flex; flex-direction: column; }
 .ag-art-pulse .ag-live-pulse-wrap { display: flex; }
+.ag-art-sunset .ag-live-sunset-wrap { display: flex; }
+.ag-art-neon .ag-live-neon-wrap { display: flex; }
+.ag-art-forest .ag-live-forest-wrap { display: flex; }
+.ag-art-ocean .ag-live-ocean-wrap { display: flex; }
+.ag-art-golden .ag-live-golden-wrap { display: flex; }
+
+.ag-sunset-sun { font-size: 28px; filter: drop-shadow(0 3px 8px rgba(255,140,66,.55)); animation: ag-float 2.2s ease-in-out infinite alternate; }
+.ag-neon-ring { position: absolute; width: 44px; height: 44px; border-radius: 50%; border: 1.5px solid rgba(255,45,200,.6); animation: ag-ring-expand 1.8s ease-out infinite; pointer-events: none; }
+.ag-neon-city { font-size: 26px; z-index: 2; animation: ag-pulse 1s ease-in-out infinite alternate; }
+.ag-forest-tree { font-size: 28px; filter: drop-shadow(0 3px 6px rgba(0,0,0,.25)); animation: ag-float 2.4s ease-in-out infinite alternate; }
+.ag-ocean-drop { font-size: 28px; animation: ag-float 2s ease-in-out infinite alternate; }
+.ag-golden-mic { font-size: 26px; z-index: 2; animation: ag-pulse 1s ease-in-out infinite alternate; }
 
 .ag-live-disc {
   width: 66px;
@@ -3531,21 +3583,6 @@ body.light-theme .el-tab-btn.active {
   color: #ffffff !important;
 }
 
-/* Voice Local API in Light Mode */
-body.light-theme #view-voiceapi .row-title,
-body.light-theme #vapi-keys-list,
-body.light-theme #vapi-keys-list * {
-  color: #0f172a !important;
-}
-body.light-theme #view-voiceapi .row-sub {
-  color: #475569 !important;
-}
-body.light-theme #view-voiceapi pre,
-body.light-theme #view-voiceapi code {
-  background: #f1f5f9 !important;
-  color: #0f172a !important;
-  border: 1px solid #cbd5e1 !important;
-}
 
 /* History, Legal PDF Docs & AI Studio in Light Mode */
 body.light-theme .hist-item-wrap,
@@ -4314,28 +4351,6 @@ body.light-theme input[type=checkbox] {
 /* =========================================================================
    APPLE MINIMALIST SWITCH & COMPONENT STYLING (Zero Glow · Pure Apple HIG)
    ========================================================================= */
-.vapi-doc-tab {
-  padding: 5px 12px;
-  border-radius: 7px;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.05);
-  color: rgba(235, 238, 248, 0.7);
-  transition: all 0.15s ease;
-}
-.vapi-doc-tab:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: #ffffff;
-}
-.vapi-doc-tab.active {
-  background: rgba(255, 255, 255, 0.18);
-  border-color: rgba(255, 255, 255, 0.3);
-  color: #ffffff;
-  font-weight: 700;
-  box-shadow: none;
-}
 
 /* 9. Light Mode Global Overrides */
 body.light-theme .toggle {
@@ -4379,62 +4394,6 @@ body.light-theme .btn-hist-ico:hover {
   border-color: #c7c7cc !important;
 }
 
-body.light-theme .vapi-doc-tab {
-  background: #f2f2f7 !important;
-  border: 1px solid #e5e5ea !important;
-  color: #6e6e73 !important;
-}
-body.light-theme .vapi-doc-tab:hover {
-  background: #e5e5ea !important;
-  color: #1d1d1f !important;
-}
-body.light-theme .vapi-doc-tab.active {
-  background: #ffffff !important;
-  border-color: #d1d1d6 !important;
-  color: #0071e3 !important;
-  font-weight: 700 !important;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06) !important;
-}
-body.light-theme #vapi-code-snippet {
-  background: #f5f5f7 !important;
-  border: 1px solid #d1d1d6 !important;
-  color: #1d1d1f !important;
-}
-body.light-theme #vapi-btn-show-create-key {
-  background: #ffffff !important;
-  border: 1px solid #d1d1d6 !important;
-  color: #0071e3 !important;
-}
-body.light-theme #vapi-btn-show-create-key:hover {
-  background: #f5f5f7 !important;
-  border-color: #c7c7cc !important;
-}
-body.light-theme #vapi-create-key-drawer {
-  background: #ffffff !important;
-  border: 1px solid #e5e5ea !important;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06) !important;
-}
-body.light-theme #vapi-key-reveal-box {
-  background: #f0fdf4 !important;
-  border: 1px solid #bbf7d0 !important;
-}
-body.light-theme #vapi-key-reveal-box span {
-  color: #166534 !important;
-}
-body.light-theme #vapi-reveal-token-input {
-  background: #ffffff !important;
-  border: 1px solid #86efac !important;
-  color: #15803d !important;
-}
-body.light-theme .vapi-key-card {
-  background: #ffffff !important;
-  border: 1px solid #e5e5ea !important;
-  color: #1d1d1f !important;
-}
-body.light-theme .vapi-key-card:hover {
-  background: #f5f5f7 !important;
-  border-color: #d1d1d6 !important;
-}
 
 body.light-theme #view-runningtasks .card {
   background: #ffffff !important;

@@ -3672,8 +3672,28 @@ finally:
     }
 }
 
+/// Maps a wheel target id (`ag_*`) to the audiogram template key used by the
+/// embedded Python renderer. Unknown ids fall back to the configured default.
+/// 07/12/2026 — 1.0.8.14: extracted from `run_ai_audiogram_task` so the 9
+/// templates (4 original + Sunset Drive, Neon City, Forest Calm, Ocean Wave,
+/// Golden Hour — all 5 names approved by Ken 07/12/2026) are unit-testable.
+pub fn audiogram_tpl_from_target<'a>(ag_target: &str, default_tpl: &'a str) -> &'a str {
+    match ag_target {
+        "ag_daily_cafe" => "daily_cafe",
+        "ag_vinyl_vibes" => "vinyl_vibes",
+        "ag_after_dark" => "after_dark",
+        "ag_studio_pulse" => "studio_pulse",
+        "ag_sunset_drive" => "sunset_drive",
+        "ag_neon_city" => "neon_city",
+        "ag_forest_calm" => "forest_calm",
+        "ag_ocean_wave" => "ocean_wave",
+        "ag_golden_hour" => "golden_hour",
+        _ => default_tpl,
+    }
+}
+
 /// Auto-Generate Animated Audiogram in One Click from any Audio file.
-/// Supports 4 signature templates (`ag_daily_cafe`, `ag_vinyl_vibes`, `ag_after_dark`, `ag_studio_pulse`),
+/// Supports 9 signature templates (`ag_daily_cafe`, `ag_vinyl_vibes`, `ag_after_dark`, `ag_studio_pulse`, `ag_sunset_drive`, `ag_neon_city`, `ag_forest_calm`, `ag_ocean_wave`, `ag_golden_hour`),
 /// custom Logo, Title Overlay, custom Background Image, and AI animated subtitles.
 pub fn run_ai_audiogram_task(
     app: &tauri::AppHandle,
@@ -3687,13 +3707,8 @@ pub fn run_ai_audiogram_task(
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("audio");
-    let tpl = match ag_target {
-        "ag_daily_cafe" => "daily_cafe",
-        "ag_vinyl_vibes" => "vinyl_vibes",
-        "ag_after_dark" => "after_dark",
-        "ag_studio_pulse" => "studio_pulse",
-        _ => cfg.ag_template.as_str(),
-    };
+    // 07/12/2026 — 1.0.8.14: 5 new audiogram templates (Ken approved all 5 names).
+    let tpl = audiogram_tpl_from_target(ag_target, cfg.ag_template.as_str());
     let fake_in = input.with_file_name(format!("{stem}_audiogram_{tpl}.mp4"));
     let out_path = crate::config::resolve_output(app, &fake_in, "mp4");
 
@@ -3712,7 +3727,7 @@ CREATE_NO_WINDOW = (0x08000000 | 0x00004000) if os.name == "nt" else 0
 
 in_path = sys.argv[1]
 out_path = sys.argv[2]
-tpl = sys.argv[3]           # daily_cafe | vinyl_vibes | after_dark | studio_pulse
+tpl = sys.argv[3]           # daily_cafe | vinyl_vibes | after_dark | studio_pulse | sunset_drive | neon_city | forest_calm | ocean_wave | golden_hour
 aspect = sys.argv[4]        # 1:1 | 9:16 | 16:9
 title_txt = sys.argv[5]
 logo_path = sys.argv[6]
@@ -3741,6 +3756,16 @@ try:
             bg_im = Image.blend(bg_im, Image.new("RGB", (W, H), (235, 232, 228)), 0.38)
         elif tpl == "studio_pulse":
             bg_im = Image.blend(bg_im, Image.new("RGB", (W, H), (15, 23, 42)), 0.45)
+        elif tpl == "sunset_drive":
+            bg_im = Image.blend(bg_im, Image.new("RGB", (W, H), (255, 170, 120)), 0.38)
+        elif tpl == "neon_city":
+            bg_im = Image.blend(bg_im, Image.new("RGB", (W, H), (20, 8, 40)), 0.50)
+        elif tpl == "forest_calm":
+            bg_im = Image.blend(bg_im, Image.new("RGB", (W, H), (20, 60, 35)), 0.40)
+        elif tpl == "ocean_wave":
+            bg_im = Image.blend(bg_im, Image.new("RGB", (W, H), (10, 50, 90)), 0.42)
+        elif tpl == "golden_hour":
+            bg_im = Image.blend(bg_im, Image.new("RGB", (W, H), (235, 220, 180)), 0.38)
     else:
         # Generate smooth 2D gradient with subtle ambient studio lighting matching Settings LIVE DEMO CSS
         yy = np.linspace(0.0, 1.0, H, dtype=np.float32)[:, None]
@@ -3778,6 +3803,59 @@ try:
             arr[:, :, 0] = np.clip(40 - t_rad * 31 + gold_aura * 26, 0, 255).astype(np.uint8)
             arr[:, :, 1] = np.clip(40 - t_rad * 31 + gold_aura * 20, 0, 255).astype(np.uint8)
             arr[:, :, 2] = np.clip(48 - t_rad * 37 + gold_aura * 6, 0, 255).astype(np.uint8)
+            bg_im = Image.fromarray(arr, "RGB")
+        elif tpl == "sunset_drive":
+            # Sunset Drive — warm sunset orange (#ff8c42) -> rose pink (#ff5a78) -> dusk purple (#5a32a0) + low sun bloom
+            c0 = np.array([255, 140, 66], dtype=np.float32)
+            c1 = np.array([255, 90, 120], dtype=np.float32)
+            c2 = np.array([90, 50, 160], dtype=np.float32)
+            m1 = np.clip(diag / 0.55, 0.0, 1.0)[..., None]
+            m2 = np.clip((diag - 0.55) / 0.45, 0.0, 1.0)[..., None]
+            rgb = np.where(diag[..., None] <= 0.55, c0 + (c1 - c0) * m1, c1 + (c2 - c1) * m2)
+            sun_bloom = np.exp(- (dist_center ** 2) / 0.05)[..., None] * np.array([60.0, 28.0, 4.0], dtype=np.float32)
+            bg_im = Image.fromarray(np.clip(rgb + sun_bloom, 0, 255).astype(np.uint8), "RGB")
+        elif tpl == "neon_city":
+            # Neon City — near-black violet (#0a0618) -> deep purple (#1e0a3c) -> neon violet (#3c105a) + magenta center bloom
+            c0 = np.array([10, 6, 24], dtype=np.float32)
+            c1 = np.array([30, 10, 60], dtype=np.float32)
+            c2 = np.array([60, 16, 90], dtype=np.float32)
+            m1 = np.clip(diag / 0.55, 0.0, 1.0)[..., None]
+            m2 = np.clip((diag - 0.55) / 0.45, 0.0, 1.0)[..., None]
+            rgb = np.where(diag[..., None] <= 0.55, c0 + (c1 - c0) * m1, c1 + (c2 - c1) * m2)
+            neon_bloom = np.exp(- (dist_center ** 2) / 0.05)[..., None] * np.array([42.0, 6.0, 52.0], dtype=np.float32)
+            bg_im = Image.fromarray(np.clip(rgb + neon_bloom, 0, 255).astype(np.uint8), "RGB")
+            # Faint synthwave perspective grid across the lower third (behind wave + caption pill)
+            _gd = ImageDraw.Draw(bg_im)
+            for _gy in (int(H * 0.72), int(H * 0.79), int(H * 0.86), int(H * 0.94)):
+                _gd.line([(0, _gy), (W, _gy)], fill=(150, 40, 160), width=3)
+            for _gx in (int(W * 0.18), int(W * 0.38), int(W * 0.62), int(W * 0.82)):
+                _gd.line([(_gx, int(H * 0.68)), (_gx, H)], fill=(120, 30, 140), width=2)
+        elif tpl == "forest_calm":
+            # Forest Calm — deep pine (#0a281a) -> moss (#145032) -> soft leaf (#78b46e) + gentle light bloom
+            c0 = np.array([10, 40, 26], dtype=np.float32)
+            c1 = np.array([20, 80, 50], dtype=np.float32)
+            c2 = np.array([120, 180, 110], dtype=np.float32)
+            m1 = np.clip(diag / 0.55, 0.0, 1.0)[..., None]
+            m2 = np.clip((diag - 0.55) / 0.45, 0.0, 1.0)[..., None]
+            rgb = np.where(diag[..., None] <= 0.55, c0 + (c1 - c0) * m1, c1 + (c2 - c1) * m2)
+            leaf_bloom = np.exp(- (dist_center ** 2) / 0.06)[..., None] * np.array([18.0, 42.0, 22.0], dtype=np.float32)
+            bg_im = Image.fromarray(np.clip(rgb + leaf_bloom, 0, 255).astype(np.uint8), "RGB")
+        elif tpl == "ocean_wave":
+            # Ocean Wave — deep sea (#062040) -> ocean (#0a5082) -> shallow surf (#5ab4dc) + sunlit bloom
+            c0 = np.array([6, 32, 64], dtype=np.float32)
+            c1 = np.array([10, 80, 130], dtype=np.float32)
+            c2 = np.array([90, 180, 220], dtype=np.float32)
+            m1 = np.clip(diag / 0.55, 0.0, 1.0)[..., None]
+            m2 = np.clip((diag - 0.55) / 0.45, 0.0, 1.0)[..., None]
+            rgb = np.where(diag[..., None] <= 0.55, c0 + (c1 - c0) * m1, c1 + (c2 - c1) * m2)
+            sea_bloom = np.exp(- (dist_center ** 2) / 0.055)[..., None] * np.array([10.0, 42.0, 58.0], dtype=np.float32)
+            bg_im = Image.fromarray(np.clip(rgb + sea_bloom, 0, 255).astype(np.uint8), "RGB")
+        elif tpl == "golden_hour":
+            # Golden Hour — aged paper cream (#f5e6be) -> warm parchment (#e6cd96) -> sepia (#c8a564) + warm center bloom
+            bloom = np.exp(- (dist_center ** 2) / 0.09) * 8.0
+            arr[:, :, 0] = np.clip(245 - diag * 45 + bloom, 0, 255).astype(np.uint8)
+            arr[:, :, 1] = np.clip(230 - diag * 55 + bloom * 0.85, 0, 255).astype(np.uint8)
+            arr[:, :, 2] = np.clip(190 - diag * 80 + bloom * 0.6, 0, 255).astype(np.uint8)
             bg_im = Image.fromarray(arr, "RGB")
         else:
             # Studio Pulse — deep navy (#0f172a) -> indigo (#1e1b4b) -> emerald-teal (#0f766e) + cyan center bloom
@@ -3847,6 +3925,48 @@ try:
             pdraw.ellipse([sx - 18, sy - 18, sx + 18, sy + 18], fill=(251, 191, 36, 70))
             sr = 13 if (deg // 45) % 2 == 0 else 9
             pdraw.polygon([(sx, sy - sr), (sx + 4, sy - 4), (sx + sr, sy), (sx + 4, sy + 4), (sx, sy + sr), (sx - 4, sy + 4), (sx - sr, sy), (sx - 4, sy - 4)], fill=(254, 249, 195, 255))
+    elif tpl == "sunset_drive":
+        # Setting sun: coral outer ring, warm amber sun disc, horizon slats across the lower half
+        pdraw.ellipse([pc - pr, pc - pr, pc + pr, pc + pr], fill=(255, 183, 77, 235), outline=(255, 110, 80, 200), width=6)
+        pdraw.ellipse([pc - int(pr * 0.86), pc - int(pr * 0.86), pc + int(pr * 0.86), pc + int(pr * 0.86)], fill=(255, 140, 66, 255), outline=(255, 214, 140, 200), width=4)
+        pdraw.ellipse([pc - int(pr * 0.62), pc - int(pr * 0.62), pc + int(pr * 0.62), pc + int(pr * 0.62)], fill=(255, 214, 140, 255))
+        for hy in (0.08, 0.22, 0.36):
+            _hw = int(math.sqrt(max(1.0, (pr * 0.82) ** 2 - (pr * hy) ** 2)))
+            _hyy = int(pc + pr * hy)
+            pdraw.line([(pc - _hw, _hyy), (pc + _hw, _hyy)], fill=(255, 110, 80, 220), width=10)
+    elif tpl == "neon_city":
+        # Neon ring: magenta outer glow ring + alternating magenta/cyan dashed arcs + cyan core ring
+        pdraw.ellipse([pc - pr, pc - pr, pc + pr, pc + pr], outline=(255, 45, 200, 220), width=7)
+        for deg in range(0, 360, 15):
+            col = (255, 45, 200, 245) if (deg // 15) % 2 == 0 else (34, 211, 238, 245)
+            pdraw.arc([pc - int(pr * 0.86), pc - int(pr * 0.86), pc + int(pr * 0.86), pc + int(pr * 0.86)], start=deg, end=deg + 9, fill=col, width=12)
+        pdraw.ellipse([pc - int(pr * 0.68), pc - int(pr * 0.68), pc + int(pr * 0.68), pc + int(pr * 0.68)], fill=(16, 8, 32, 235), outline=(34, 211, 238, 250), width=8)
+        pdraw.ellipse([pc - int(pr * 0.58), pc - int(pr * 0.58), pc + int(pr * 0.58), pc + int(pr * 0.58)], outline=(255, 45, 200, 110), width=4)
+    elif tpl == "forest_calm":
+        # Leaf ring: soft green disc with leaf dashes around the rim
+        pdraw.ellipse([pc - pr, pc - pr, pc + pr, pc + pr], fill=(190, 225, 175, 215), outline=(74, 160, 100, 200), width=6)
+        for deg in range(0, 360, 30):
+            rad = math.radians(deg)
+            lx, ly = int(pc + math.cos(rad) * pr * 0.86), int(pc + math.sin(rad) * pr * 0.86)
+            pdraw.ellipse([lx - 16, ly - 9, lx + 16, ly + 9], fill=(46, 125, 70, 220))
+        pdraw.ellipse([pc - int(pr * 0.70), pc - int(pr * 0.70), pc + int(pr * 0.70), pc + int(pr * 0.70)], fill=(240, 248, 238, 250), outline=(120, 180, 130, 255), width=5)
+    elif tpl == "ocean_wave":
+        # Circular swell: concentric surf rings with dashed white crest arcs
+        pdraw.ellipse([pc - pr, pc - pr, pc + pr, pc + pr], fill=(190, 225, 245, 225), outline=(125, 211, 252, 220), width=6)
+        for gr, al, w_ring in [(int(pr * 0.84), 150, 5), (int(pr * 0.66), 110, 4)]:
+            pdraw.ellipse([pc - gr, pc - gr, pc + gr, pc + gr], outline=(56, 150, 210, al), width=w_ring)
+        for deg in range(0, 360, 20):
+            pdraw.arc([pc - int(pr * 0.75), pc - int(pr * 0.75), pc + int(pr * 0.75), pc + int(pr * 0.75)], start=deg, end=deg + 10, fill=(255, 255, 255, 235), width=8)
+        pdraw.ellipse([pc - int(pr * 0.52), pc - int(pr * 0.52), pc + int(pr * 0.52), pc + int(pr * 0.52)], fill=(230, 244, 252, 250), outline=(125, 211, 252, 255), width=5)
+    elif tpl == "golden_hour":
+        # Compass / clock ring: sepia outer ring with tick marks + brass inner ring
+        pdraw.ellipse([pc - pr, pc - pr, pc + pr, pc + pr], fill=(245, 232, 200, 235), outline=(146, 110, 60, 220), width=6)
+        for deg in range(0, 360, 15):
+            rad = math.radians(deg)
+            r1, r2 = (pr * 0.86, pr * 0.96) if deg % 90 == 0 else (pr * 0.89, pr * 0.96)
+            pdraw.line([(pc + math.cos(rad) * r1, pc + math.sin(rad) * r1), (pc + math.cos(rad) * r2, pc + math.sin(rad) * r2)], fill=(120, 88, 40, 230), width=6 if deg % 90 == 0 else 3)
+        pdraw.ellipse([pc - int(pr * 0.70), pc - int(pr * 0.70), pc + int(pr * 0.70), pc + int(pr * 0.70)], fill=(250, 240, 210, 250), outline=(180, 140, 70, 255), width=5)
+        pdraw.ellipse([pc - 14, pc - 14, pc + 14, pc + 14], fill=(146, 110, 60, 255))
     else:
         # Studio Pulse — concentric glowing cyan/teal rings matching LIVE DEMO (.ag-eq-ring)
         pdraw.ellipse([pc - pr, pc - pr, pc + pr, pc + pr], outline=(45, 212, 191, 105), width=6)
@@ -3868,7 +3988,9 @@ try:
     shadow_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     sdraw = ImageDraw.Draw(shadow_layer)
     sh_r = int(prop_sz * 0.46)
-    sh_col = (120, 80, 40, 38) if tpl == "daily_cafe" else ((0, 0, 0, 115) if tpl == "vinyl_vibes" else ((250, 204, 21, 32) if tpl == "after_dark" else (45, 212, 191, 42)))
+    # 07/12/2026 — 1.0.8.14: per-template palettes as dicts (5 new templates); .get falls back to Studio Pulse.
+    sh_col_map = {"daily_cafe": (120, 80, 40, 38), "vinyl_vibes": (0, 0, 0, 115), "after_dark": (250, 204, 21, 32), "studio_pulse": (45, 212, 191, 42), "sunset_drive": (200, 90, 40, 42), "neon_city": (190, 40, 200, 45), "forest_calm": (20, 90, 50, 40), "ocean_wave": (20, 90, 160, 45), "golden_hour": (150, 110, 60, 38)}
+    sh_col = sh_col_map.get(tpl, (45, 212, 191, 42))
     sdraw.ellipse([prop_cx - sh_r, prop_cy - sh_r + 10, prop_cx + sh_r, prop_cy + sh_r + 10], fill=sh_col)
     shadow_layer = shadow_layer.filter(ImageFilter.GaussianBlur(radius=18))
     bg_rgba_tmp = bg_im.convert("RGBA")
@@ -3896,8 +4018,10 @@ try:
 
     # Draw sleek resting equalizer track bars on bg_im so the 11 pill slots always look full and vibrant even during quiet syllables!
     bdraw_bars = ImageDraw.Draw(bg_im)
-    rest_col = (212, 162, 118) if tpl == "daily_cafe" else ((96, 102, 118) if tpl == "vinyl_vibes" else ((115, 98, 38) if tpl == "after_dark" else (28, 92, 138)))
-    core_col = (194, 106, 39) if tpl == "daily_cafe" else ((210, 214, 224) if tpl == "vinyl_vibes" else ((218, 178, 38) if tpl == "after_dark" else (42, 152, 212)))
+    rest_col_map = {"daily_cafe": (212, 162, 118), "vinyl_vibes": (96, 102, 118), "after_dark": (115, 98, 38), "studio_pulse": (28, 92, 138), "sunset_drive": (214, 120, 90), "neon_city": (120, 60, 180), "forest_calm": (90, 140, 100), "ocean_wave": (70, 130, 180), "golden_hour": (190, 160, 110)}
+    core_col_map = {"daily_cafe": (194, 106, 39), "vinyl_vibes": (210, 214, 224), "after_dark": (218, 178, 38), "studio_pulse": (42, 152, 212), "sunset_drive": (255, 183, 77), "neon_city": (255, 45, 200), "forest_calm": (170, 230, 160), "ocean_wave": (190, 230, 250), "golden_hour": (150, 105, 45)}
+    rest_col = rest_col_map.get(tpl, (28, 92, 138))
+    core_col = core_col_map.get(tpl, (42, 152, 212))
     for bi in range(num_bars):
         bx_c = int(wave_x + (bi + 0.5) * slot_step)
         bh = int(wave_h * env_weights[bi % len(env_weights)])
@@ -3958,6 +4082,46 @@ try:
         for sx_off, sr in [(-104, 15), (-34, 19), (34, 15), (104, 19)]:
             sx, sy = pc + sx_off, pc + int(sp_sz * 0.23)
             edraw.polygon([(sx, sy - sr), (sx + 5, sy - 5), (sx + sr, sy), (sx + 5, sy + 5), (sx, sy + sr), (sx - 5, sy + 5), (sx - sr, sy), (sx - 5, sy - 5)], fill=(254, 240, 138, 255))
+    elif tpl == "sunset_drive":
+        # Setting sun with rays above a dark horizon line
+        r_s = int(sp_sz * 0.20)
+        for gr_s, al_s in [(r_s + 26, 35), (r_s + 14, 65)]:
+            edraw.ellipse([pc - gr_s, pc - gr_s - 20, pc + gr_s, pc + gr_s - 20], fill=(255, 140, 66, al_s))
+        edraw.ellipse([pc - r_s, pc - r_s - 20, pc + r_s, pc + r_s - 20], fill=(255, 183, 77, 255), outline=(255, 110, 80, 255), width=6)
+        for deg in range(0, 360, 45):
+            rad = math.radians(deg)
+            edraw.line([(pc + math.cos(rad) * (r_s + 18), pc - 20 + math.sin(rad) * (r_s + 18)), (pc + math.cos(rad) * (r_s + 40), pc - 20 + math.sin(rad) * (r_s + 40))], fill=(255, 214, 140, 255), width=8)
+        edraw.line([(pc - int(sp_sz * 0.30), pc + int(sp_sz * 0.22)), (pc + int(sp_sz * 0.30), pc + int(sp_sz * 0.22))], fill=(90, 50, 60, 255), width=8)
+    elif tpl == "neon_city":
+        # Neon skyline silhouette with lit windows
+        base_y = pc + int(sp_sz * 0.18)
+        for bx0, bw, bh in [(-150, 62, 120), (-78, 52, 168), (-16, 58, 96), (52, 54, 150), (116, 48, 108)]:
+            edraw.rectangle([pc + bx0, base_y - bh, pc + bx0 + bw, base_y], fill=(16, 8, 32, 255), outline=(255, 45, 200, 200), width=3)
+        for wx, wy, wc in [(-132, -90, (255, 214, 140)), (-58, -140, (34, 211, 238)), (8, -70, (255, 45, 200)), (72, -120, (255, 214, 140)), (132, -80, (34, 211, 238))]:
+            edraw.ellipse([pc + wx - 6, base_y + wy - 6, pc + wx + 6, base_y + wy + 6], fill=wc + (255,))
+        edraw.line([(pc - int(sp_sz * 0.30), base_y), (pc + int(sp_sz * 0.30), base_y)], fill=(255, 45, 200, 255), width=6)
+    elif tpl == "forest_calm":
+        # Pine tree: brown trunk + three layered canopy discs
+        edraw.rectangle([pc - 16, pc + int(sp_sz * 0.08), pc + 16, pc + int(sp_sz * 0.24)], fill=(120, 72, 40, 255))
+        for cy_off, cr, col in [(-0.10, 0.20, (34, 100, 58)), (-0.02, 0.24, (46, 125, 70)), (0.08, 0.27, (74, 160, 100))]:
+            edraw.ellipse([pc - int(sp_sz * cr), pc + int(sp_sz * cy_off) - int(sp_sz * cr), pc + int(sp_sz * cr), pc + int(sp_sz * cy_off) + int(sp_sz * cr)], fill=col + (255,))
+    elif tpl == "ocean_wave":
+        # Water drop: teardrop body + white highlight arc
+        r_d = int(sp_sz * 0.19)
+        edraw.ellipse([pc - r_d, pc - int(r_d * 0.55), pc + r_d, pc + int(r_d * 0.85)], fill=(56, 150, 210, 255), outline=(190, 230, 250, 255), width=5)
+        edraw.polygon([(pc, pc - int(r_d * 1.35)), (pc - int(r_d * 0.72), pc - int(r_d * 0.30)), (pc + int(r_d * 0.72), pc - int(r_d * 0.30))], fill=(56, 150, 210, 255))
+        edraw.arc([pc - int(r_d * 0.55), pc - int(r_d * 0.25), pc + int(r_d * 0.10), pc + int(r_d * 0.55)], start=110, end=250, fill=(255, 255, 255, 235), width=8)
+    elif tpl == "golden_hour":
+        # Vintage brass microphone with grille + stand
+        mw, mh = 78, 114
+        mx0, my0 = pc - mw // 2, pc - mh // 2 - 20
+        edraw.ellipse([pc - 76, pc - 86, pc + 76, pc + 66], fill=(200, 165, 100, 40))
+        edraw.rounded_rectangle([mx0, my0, mx0 + mw, my0 + mh], radius=39, fill=(245, 232, 200, 255), outline=(146, 110, 60, 255), width=6)
+        for gy in range(my0 + 28, my0 + mh - 24, 18):
+            edraw.line([(mx0 + 16, gy), (mx0 + mw - 16, gy)], fill=(120, 88, 40, 255), width=6)
+        edraw.arc([pc - 64, my0 + 24, pc + 64, my0 + mh + 32], start=0, end=180, fill=(146, 110, 60, 255), width=10)
+        edraw.line([(pc, my0 + mh + 32), (pc, my0 + mh + 68)], fill=(146, 110, 60, 255), width=10)
+        edraw.line([(pc - 42, my0 + mh + 68), (pc + 42, my0 + mh + 68)], fill=(146, 110, 60, 255), width=10)
     else:
         # Studio Pulse — crisp studio condenser microphone icon in center of glowing rings
         mw, mh = 78, 114
@@ -3986,7 +4150,8 @@ try:
         fdraw.ellipse([piv_x - 8, piv_y - 8, piv_x + 8, piv_y + 8], fill=(254, 243, 199, 255))
 
     # Draw double-layered studio card border matching LIVE DEMO
-    frame_col = (120, 113, 108, 75) if tpl == "daily_cafe" else ((45, 212, 191, 165) if tpl == "studio_pulse" else (255, 255, 255, 68))
+    frame_col_map = {"daily_cafe": (120, 113, 108, 75), "studio_pulse": (45, 212, 191, 165), "sunset_drive": (255, 183, 77, 165), "neon_city": (255, 45, 200, 165), "forest_calm": (134, 239, 172, 165), "ocean_wave": (125, 211, 252, 165), "golden_hour": (146, 110, 60, 120)}
+    frame_col = frame_col_map.get(tpl, (255, 255, 255, 68))
     fdraw.rounded_rectangle([18, 18, W - 18, H - 18], radius=36, outline=frame_col, width=4)
     fdraw.rounded_rectangle([24, 24, W - 24, H - 24], radius=32, outline=(255, 255, 255, 22), width=2)
 
@@ -3996,6 +4161,11 @@ try:
         "vinyl_vibes": "CONVERSATION",
         "after_dark": "After Dark",
         "studio_pulse": "CONVERSATION",
+        "sunset_drive": "Sunset Drive",
+        "neon_city": "Neon City",
+        "forest_calm": "Forest Calm",
+        "ocean_wave": "Ocean Wave",
+        "golden_hour": "Golden Hour",
     }
     header_title = (title_txt or "").strip() or default_titles.get(tpl, "CONVERSATION")
     try:
@@ -4004,7 +4174,8 @@ try:
     except Exception:
         f_title = ImageFont.load_default()
 
-    title_col = (28, 25, 23, 255) if tpl == "daily_cafe" else ((56, 189, 248, 255) if tpl == "studio_pulse" else (248, 250, 252, 255))
+    title_col_map = {"daily_cafe": (28, 25, 23, 255), "studio_pulse": (56, 189, 248, 255), "sunset_drive": (48, 24, 40, 255), "neon_city": (255, 77, 216, 255), "forest_calm": (255, 255, 255, 255), "ocean_wave": (255, 255, 255, 255), "golden_hour": (60, 45, 20, 255)}
+    title_col = title_col_map.get(tpl, (248, 250, 252, 255))
     fdraw.text((64, 54), header_title, font=f_title, fill=title_col)
 
     if logo_path and os.path.isfile(logo_path):
@@ -4029,6 +4200,23 @@ try:
         elif tpl == "after_dark":
             fdraw.ellipse([bx - 14, by - 14, bx + 14, by + 14], fill=(250, 204, 21, 245))
             fdraw.ellipse([bx - 6, by - 18, bx + 16, by + 6], fill=(24, 24, 28, 255))
+        elif tpl == "sunset_drive":
+            fdraw.ellipse([bx - 13, by - 13, bx + 13, by + 13], fill=(255, 183, 77, 245), outline=(255, 110, 80, 255), width=3)
+            fdraw.line([(bx, by - 20), (bx, by - 26)], fill=(255, 140, 66, 255), width=3)
+            fdraw.line([(bx - 18, by + 16), (bx + 18, by + 16)], fill=(255, 110, 80, 255), width=3)
+        elif tpl == "neon_city":
+            fdraw.polygon([(bx, by - 16), (bx + 14, by), (bx, by + 16), (bx - 14, by)], outline=(255, 45, 200, 255), width=3)
+            fdraw.ellipse([bx - 4, by - 4, bx + 4, by + 4], fill=(34, 211, 238, 255))
+        elif tpl == "forest_calm":
+            fdraw.ellipse([bx - 13, by - 9, bx + 13, by + 9], fill=(74, 160, 100, 245), outline=(240, 248, 238, 220), width=2)
+            fdraw.line([(bx - 12, by + 10), (bx - 20, by + 18)], fill=(46, 125, 70, 255), width=3)
+        elif tpl == "ocean_wave":
+            fdraw.ellipse([bx - 12, by - 6, bx + 12, by + 14], fill=(56, 150, 210, 245), outline=(190, 230, 250, 255), width=3)
+            fdraw.polygon([(bx, by - 18), (bx - 9, by - 2), (bx + 9, by - 2)], fill=(56, 150, 210, 245))
+        elif tpl == "golden_hour":
+            fdraw.ellipse([bx - 14, by - 14, bx + 14, by + 14], outline=(146, 110, 60, 255), width=3)
+            fdraw.line([(bx, by), (bx, by - 9)], fill=(120, 88, 40, 255), width=3)
+            fdraw.line([(bx, by), (bx + 7, by + 4)], fill=(120, 88, 40, 255), width=3)
         else:
             fdraw.ellipse([bx - 16, by - 16, bx + 16, by + 16], fill=(24, 24, 28, 245), outline=(255, 255, 255, 220), width=3)
             fdraw.ellipse([bx - 6, by - 6, bx + 6, by + 6], fill=(249, 115, 22, 255))
@@ -4042,8 +4230,10 @@ try:
         py1 = py0 + pill_h
         # Soft drop shadow under caption pill
         fdraw.rounded_rectangle([px0, py0 + 6, px0 + pill_w, py1 + 6], radius=pill_h // 2, fill=(0, 0, 0, 75))
-        pill_bg = (28, 25, 23, 185) if tpl == "daily_cafe" else ((12, 14, 22, 190) if tpl in ("vinyl_vibes", "after_dark") else (9, 16, 32, 195))
-        pill_bdr = (180, 83, 9, 130) if tpl == "daily_cafe" else ((255, 255, 255, 70) if tpl == "vinyl_vibes" else ((250, 204, 21, 95) if tpl == "after_dark" else (56, 189, 248, 125)))
+        pill_bg_map = {"daily_cafe": (28, 25, 23, 185), "vinyl_vibes": (12, 14, 22, 190), "after_dark": (12, 14, 22, 190), "studio_pulse": (9, 16, 32, 195), "sunset_drive": (60, 20, 40, 190), "neon_city": (16, 8, 32, 190), "forest_calm": (8, 32, 20, 190), "ocean_wave": (6, 28, 56, 190), "golden_hour": (60, 45, 20, 185)}
+        pill_bdr_map = {"daily_cafe": (180, 83, 9, 130), "vinyl_vibes": (255, 255, 255, 70), "after_dark": (250, 204, 21, 95), "studio_pulse": (56, 189, 248, 125), "sunset_drive": (255, 183, 77, 130), "neon_city": (255, 45, 200, 125), "forest_calm": (134, 239, 172, 125), "ocean_wave": (125, 211, 252, 125), "golden_hour": (180, 140, 70, 130)}
+        pill_bg = pill_bg_map.get(tpl, (9, 16, 32, 195))
+        pill_bdr = pill_bdr_map.get(tpl, (56, 189, 248, 125))
         fdraw.rounded_rectangle([px0, py0, px0 + pill_w, py1], radius=pill_h // 2, fill=pill_bg, outline=pill_bdr, width=3)
 
     bg_png = os.path.join(tmp_dir, "canvas.png")
@@ -4289,8 +4479,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             break
 
     print(f"PROGRESS:70:Rendering animated waveform & spinning theme video ({enc_label})...", flush=True)
-    w_r, w_g, w_b = (180, 83, 9) if tpl == "daily_cafe" else ((255, 255, 255) if tpl == "vinyl_vibes" else ((253, 224, 71) if tpl == "after_dark" else (56, 189, 248)))
-    spin_speed = "1.8" if tpl == "vinyl_vibes" else ("0.55" if tpl == "daily_cafe" else ("0.35" if tpl == "after_dark" else "1.1"))
+    wave_col_map = {"daily_cafe": (180, 83, 9), "vinyl_vibes": (255, 255, 255), "after_dark": (253, 224, 71), "studio_pulse": (56, 189, 248), "sunset_drive": (255, 183, 77), "neon_city": (255, 45, 200), "forest_calm": (170, 230, 160), "ocean_wave": (190, 230, 250), "golden_hour": (150, 105, 45)}
+    spin_map = {"vinyl_vibes": "1.8", "daily_cafe": "0.55", "after_dark": "0.35", "studio_pulse": "1.1", "sunset_drive": "0.5", "neon_city": "1.6", "forest_calm": "0.4", "ocean_wave": "0.7", "golden_hour": "0.45"}
+    w_r, w_g, w_b = wave_col_map.get(tpl, (56, 189, 248))
+    spin_speed = spin_map.get(tpl, "1.1")
     tmp_out = os.path.join(tmp_dir, "ag_rendered.mp4")
     ag_err_state = {"msg": ""}
 
@@ -5923,5 +6115,25 @@ mod tests {
         assert_eq!(parse_auto_build_target("ai_auto_build:5"), 10.0);
         assert_eq!(parse_auto_build_target("ai_auto_build:900"), 600.0);
         assert_eq!(parse_auto_build_target("ai_auto_build:abc"), 60.0);
+    }
+
+    #[test]
+    fn audiogram_tpl_from_target_maps_all_nine_templates() {
+        assert_eq!(audiogram_tpl_from_target("ag_daily_cafe", "daily_cafe"), "daily_cafe");
+        assert_eq!(audiogram_tpl_from_target("ag_vinyl_vibes", "daily_cafe"), "vinyl_vibes");
+        assert_eq!(audiogram_tpl_from_target("ag_after_dark", "daily_cafe"), "after_dark");
+        assert_eq!(audiogram_tpl_from_target("ag_studio_pulse", "daily_cafe"), "studio_pulse");
+        // 07/12/2026 — 1.0.8.14: 5 new templates (Ken approved all 5 names).
+        assert_eq!(audiogram_tpl_from_target("ag_sunset_drive", "daily_cafe"), "sunset_drive");
+        assert_eq!(audiogram_tpl_from_target("ag_neon_city", "daily_cafe"), "neon_city");
+        assert_eq!(audiogram_tpl_from_target("ag_forest_calm", "daily_cafe"), "forest_calm");
+        assert_eq!(audiogram_tpl_from_target("ag_ocean_wave", "daily_cafe"), "ocean_wave");
+        assert_eq!(audiogram_tpl_from_target("ag_golden_hour", "daily_cafe"), "golden_hour");
+    }
+
+    #[test]
+    fn audiogram_tpl_from_target_falls_back_to_config_default() {
+        assert_eq!(audiogram_tpl_from_target("ag_unknown", "studio_pulse"), "studio_pulse");
+        assert_eq!(audiogram_tpl_from_target("", "vinyl_vibes"), "vinyl_vibes");
     }
 }

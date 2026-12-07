@@ -146,7 +146,6 @@ document.querySelectorAll('.nav-item').forEach(btn => {
       templates: t('nav_templates') || 'Template Studio (Max 5 Pinned)',
       ai: t('nav_ai') || 'AI Studio',
       voicestudio: 'Voice Studio',
-      voiceapi: 'Voice Studio Local REST API',
       audiogram: t('nav_audiogram') || 'Audiogram',
       automontage: 'Smart Cut & Video Montage Studio',
       cloud: 'Cloud Drop & 1-Click Share',
@@ -163,7 +162,6 @@ document.querySelectorAll('.nav-item').forEach(btn => {
     if (viewId === 'history') renderHistory();
     if (viewId === 'cloud') refreshCloudDropView();
     if (viewId === 'videodownloader') refreshVideoDlTab();
-    if (viewId === 'voiceapi') refreshVoiceApiTab();
     if (viewId === 'automontage') refreshAutoMontageTab();
     if (viewId === 'design' || viewId === 'templates') refreshDesignStudioView();
     if (viewId === 'pro') refreshProStatusUI();
@@ -1940,7 +1938,12 @@ function updateAudiogramLiveDemo() {
     daily_cafe: { cls: 'ag-art-daily', name: 'Daily Cafe', ico: '☕', quote: '"as the appetizer to the final meal..."' },
     vinyl_vibes: { cls: 'ag-art-vinyl', name: 'Vinyl Vibes', ico: '💿', quote: '"spinning records & late night talks..."' },
     after_dark: { cls: 'ag-art-dark', name: 'After Dark', ico: '🌙', quote: '"conversation is the appetizer..."' },
-    studio_pulse: { cls: 'ag-art-pulse', name: 'Studio Pulse', ico: '🎙️', quote: '"live stereo waveform in motion..."' }
+    studio_pulse: { cls: 'ag-art-pulse', name: 'Studio Pulse', ico: '🎙️', quote: '"live stereo waveform in motion..."' },
+    sunset_drive: { cls: 'ag-art-sunset', name: 'Sunset Drive', ico: '🌇', quote: '"golden hour drives & slow stories..."' },
+    neon_city: { cls: 'ag-art-neon', name: 'Neon City', ico: '🌆', quote: '"synthwave nights & electric talks..."' },
+    forest_calm: { cls: 'ag-art-forest', name: 'Forest Calm', ico: '🌿', quote: '"breathe deep, slow down, listen..."' },
+    ocean_wave: { cls: 'ag-art-ocean', name: 'Ocean Wave', ico: '🌊', quote: '"stories that drift like the tide..."' },
+    golden_hour: { cls: 'ag-art-golden', name: 'Golden Hour', ico: '🎙️', quote: '"vintage voices & timeless tales..."' },
   };
   const info = artMap[tpl] || artMap.daily_cafe;
 
@@ -5325,7 +5328,7 @@ window.addEventListener('resize', function () { if (bcEdCtx) renderBcEditor(bcEd
       desc: 'Polishes and translates synced lyric/podcast captions for studio waveform audiogram videos.',
       modality: 'text',
       defaultProvider: 'gemini',
-      wheelTargets: ['ai_audiogram', 'ag_daily_cafe', 'ag_vinyl_vibes', 'ag_after_dark', 'ag_studio_pulse'],
+      wheelTargets: ['ai_audiogram', 'ag_daily_cafe', 'ag_vinyl_vibes', 'ag_after_dark', 'ag_studio_pulse', 'ag_sunset_drive', 'ag_neon_city', 'ag_forest_calm', 'ag_ocean_wave', 'ag_golden_hour'],
       defaultOptions: {
         tone: 'Natural & Conversational',
         rules: 'Continuous flow without Chapter labels; natural spoken rhythm',
@@ -8474,497 +8477,12 @@ function refreshVideoDlTab() {
 // Initialize on page load
 bindVideoDownloaderEvents();
 
-// ═════════════════════════════════════════════════════════════════════════════
-// VOICE STUDIO LOCAL REST API CONTROLLER
-// ═════════════════════════════════════════════════════════════════════════════
-
-let vapiState = {
-  status: null,
-  keys: [],
-  activeDocTab: 'curl'
-};
-
-async function refreshVoiceApiTab() {
-  await loadVoiceApiStatus();
-  await loadVoiceApiKeys();
-  await populatePlaygroundVoices();
-  updateDocSnippet();
-}
-
-async function loadVoiceApiStatus() {
-  try {
-    const status = await window.__TAURI__.core.invoke('voice_api_get_status');
-    vapiState.status = status;
-
-    const badge = document.getElementById('vapi-status-badge');
-    const toggle = document.getElementById('vapi-toggle-server');
-    const hostSelect = document.getElementById('vapi-select-host');
-    const portInput = document.getElementById('vapi-input-port');
-    const labelBaseUrl = document.getElementById('vapi-label-base-url');
-    const linkHealth = document.getElementById('vapi-link-health-test');
-    const toggleAuth = document.getElementById('vapi-toggle-require-auth');
-
-    if (badge) {
-      if (status.running) {
-        badge.textContent = `● ONLINE (${status.base_url})`;
-        badge.style.background = 'rgba(45,212,191,0.18)';
-        badge.style.borderColor = 'rgba(45,212,191,0.5)';
-        badge.style.color = '#5eead4';
-      } else {
-        badge.textContent = '○ STOPPED';
-        badge.style.background = 'rgba(255,255,255,0.08)';
-        badge.style.borderColor = 'rgba(255,255,255,0.18)';
-        badge.style.color = '#94a3b8';
-      }
-    }
-
-    if (toggle) toggle.setAttribute('aria-pressed', status.enabled ? 'true' : 'false');
-    if (hostSelect && status.host) hostSelect.value = status.host;
-    if (portInput && status.port) portInput.value = status.port;
-    if (labelBaseUrl) labelBaseUrl.textContent = status.base_url;
-    if (linkHealth) linkHealth.href = `${status.base_url}/health`;
-    if (toggleAuth) toggleAuth.setAttribute('aria-pressed', status.require_auth ? 'true' : 'false');
-
-    updateDocSnippet();
-  } catch (err) {
-    console.error('Failed to load voice API status:', err);
-  }
-}
-
-async function loadVoiceApiKeys() {
-  try {
-    const keys = await window.__TAURI__.core.invoke('voice_api_get_keys');
-    vapiState.keys = keys || [];
-    renderVoiceApiKeys(vapiState.keys);
-    updateDocSnippet();
-  } catch (err) {
-    console.error('Failed to load voice API keys:', err);
-  }
-}
-
-function renderVoiceApiKeys(keys) {
-  const container = document.getElementById('vapi-keys-list');
-  if (!container) return;
-
-  if (!keys || !keys.length) {
-    container.innerHTML = `
-      <div style="text-align: center; padding: 18px 10px; color: #64748b; font-size: 11.5px; background: rgba(0,0,0,0.18); border-radius: 9px; border: 1px dashed rgba(255,255,255,0.1);">
-        No secret API keys generated yet. Click "➕ Generate New Key" above to create an authentication token.
-      </div>`;
-    return;
-  }
-
-  container.innerHTML = keys.map(k => {
-    const masked = k.key.length > 14 ? `${k.key.slice(0, 11)}...${k.key.slice(-4)}` : k.key;
-    const lastUsedStr = k.last_used ? `Last used: ${k.last_used}` : 'Never used';
-    return `
-      <div style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background: rgba(15,23,42,0.65); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; transition: border-color .15s ease;">
-        <div style="display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1;">
-          <span style="font-size: 14px;">🔑</span>
-          <div style="min-width: 0;">
-            <div style="font-size: 11.8px; font-weight: 700; color: #f4f6fb; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-              ${escapeHtml(k.name)}
-            </div>
-            <div style="font-size: 10.5px; color: #94a3b8; font-family: monospace; display: flex; gap: 8px; align-items: center; margin-top: 1px;">
-              <span style="color: #38bdf8;">${escapeHtml(masked)}</span>
-              <span style="opacity: 0.5;">•</span>
-              <span style="font-size: 9.8px; color: #64748b;">${escapeHtml(k.created_at || '')}</span>
-              <span style="opacity: 0.5;">•</span>
-              <span style="font-size: 9.8px; color: #5eead4;">${escapeHtml(lastUsedStr)}</span>
-            </div>
-          </div>
-        </div>
-        <div style="display: flex; align-items: center; gap: 6px;">
-          <button class="vapi-btn-copy-item sidebar-action-btn" data-key="${escapeHtml(k.key)}" style="padding: 3.5px 9px; font-size: 10.5px;" title="Copy Secret Token">
-            📋 Copy
-          </button>
-          <button class="vapi-btn-delete-item sidebar-action-btn" data-id="${escapeHtml(k.id)}" style="padding: 3.5px 9px; font-size: 10.5px; color: #f87171; border-color: rgba(248,113,113,0.3); background: rgba(248,113,113,0.1);" title="Revoke Key">
-            🗑️ Revoke
-          </button>
-        </div>
-      </div>
-    `;
-  }).join('');
-
-  container.querySelectorAll('.vapi-btn-copy-item').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const keyVal = btn.dataset.key;
-      if (keyVal) {
-        navigator.clipboard.writeText(keyVal).then(() => {
-          showShortcutToast('✓ API Key copied to clipboard', true);
-        }).catch(() => {});
-      }
-    });
-  });
-
-  container.querySelectorAll('.vapi-btn-delete-item').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const keyId = btn.dataset.id;
-      if (!keyId) return;
-      try {
-        const remaining = await window.__TAURI__.core.invoke('voice_api_delete_key', { id: keyId });
-        vapiState.keys = remaining || [];
-        renderVoiceApiKeys(vapiState.keys);
-        showShortcutToast('✓ API Key revoked successfully', true);
-        updateDocSnippet();
-      } catch (err) {
-        showShortcutToast(`Failed to delete key: ${err}`, false);
-      }
-    });
-  });
-}
-
-async function populatePlaygroundVoices() {
-  const sel = document.getElementById('vapi-test-voice-select');
-  if (!sel) return;
-
-  try {
-    const profiles = await window.__TAURI__.core.invoke('voice_studio_get_profiles');
-    if (!profiles || !profiles.length) return;
-
-    const cloned = profiles.filter(p => p.type === 'cloned');
-    const curated = profiles.filter(p => p.type !== 'cloned');
-
-    let html = '';
-    if (cloned.length) {
-      html += `<optgroup label="🧬 Custom Voice Clones">`;
-      cloned.forEach(p => {
-        html += `<option value="${escapeHtml(p.id)}">🧬 ${escapeHtml(p.name)} (${escapeHtml(p.lang || 'vi')})</option>`;
-      });
-      html += `</optgroup>`;
-    }
-
-    if (curated.length) {
-      html += `<optgroup label="🎙️ Studio Neural Voices">`;
-      curated.forEach(p => {
-        html += `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`;
-      });
-      html += `</optgroup>`;
-    }
-
-    const prevVal = sel.value;
-    sel.innerHTML = html;
-    if (prevVal && sel.querySelector(`option[value="${prevVal}"]`)) {
-      sel.value = prevVal;
-    }
-  } catch (err) {
-    console.error('Failed to populate voices for playground:', err);
-  }
-}
-
-function updateDocSnippet() {
-  const codeEl = document.getElementById('vapi-code-snippet');
-  if (!codeEl) return;
-
-  const status = vapiState.status || { host: '127.0.0.1', port: 8933, base_url: 'http://127.0.0.1:8933' };
-  const firstKey = vapiState.keys && vapiState.keys.length ? vapiState.keys[0].key : 'pizza_live_your_secret_key';
-  const tab = vapiState.activeDocTab || 'curl';
-
-  let code = '';
-  if (tab === 'curl') {
-    code = `# 1. OpenAI-Compatible Audio Speech (Drop-in Replacement)
-curl -X POST ${status.base_url}/v1/audio/speech \\
-  -H "Authorization: Bearer ${firstKey}" \\
-  -H "Content-Type: application/json" \\
-  -d '{
-    "model": "tts-1",
-    "voice": "Cuong",
-    "input": "Speech synthesis directly from Pizza Converter Voice API.",
-    "response_format": "mp3",
-    "speed": 1.0
-  }' \\
-  --output speech.mp3`;
-  } else if (tab === 'python') {
-    code = `# Requires official 'openai' library: pip install openai
-from openai import OpenAI
-
-client = OpenAI(
-    base_url="${status.base_url}/v1",
-    api_key="${firstKey}"  # Or any key if auth is disabled
-)
-
-# Streams audio directly into output.mp3
-response = client.audio.speech.create(
-    model="tts-1",
-    voice="Cuong",  # Use any cloned voice or neural voice name
-    input="Hello from Pizza Voice Studio Local REST API!",
-    response_format="mp3",
-    speed=1.0
-)
-response.stream_to_file("speech.mp3")
-print("Saved speech.mp3 successfully!")`;
-  } else if (tab === 'nodejs') {
-    code = `// Requires official 'openai' library: npm install openai
-import fs from "fs";
-import OpenAI from "openai";
-
-const openai = new OpenAI({
-  baseURL: "${status.base_url}/v1",
-  apiKey: "${firstKey}",
-});
-
-async function main() {
-  const mp3 = await openai.audio.speech.create({
-    model: "tts-1",
-    voice: "Cuong",
-    input: "Speech generated via local Pizza Converter REST API.",
-    response_format: "mp3",
-  });
-  const buffer = Buffer.from(await mp3.arrayBuffer());
-  await fs.promises.writeFile("speech.mp3", buffer);
-  console.log("Saved speech.mp3 successfully!");
-}
-main();`;
-  } else if (tab === 'voices') {
-    code = `# List all available curated & custom cloned voice profiles
-curl -X GET ${status.base_url}/v1/models \\
-  -H "Authorization: Bearer ${firstKey}"
-
-# Or direct Pizza voices endpoint:
-curl -X GET ${status.base_url}/api/voices`;
-  }
-
-  codeEl.textContent = code;
-}
-
-function bindVoiceApiEvents() {
-  // Toggle Server
-  const toggleServer = document.getElementById('vapi-toggle-server');
-  if (toggleServer) {
-    toggleServer.addEventListener('click', async () => {
-      const cur = toggleServer.getAttribute('aria-pressed') === 'true';
-      const next = !cur;
-      toggleServer.setAttribute('aria-pressed', next ? 'true' : 'false');
-      try {
-        const status = await window.__TAURI__.core.invoke('voice_api_set_enabled', { enabled: next });
-        vapiState.status = status;
-        await loadVoiceApiStatus();
-        showShortcutToast(next ? '✓ Voice API server started' : 'Voice API server stopped', true);
-      } catch (err) {
-        showShortcutToast(`Server toggle error: ${err}`, false);
-      }
-    });
-  }
-
-  // Apply Server Host & Port
-  const btnApplyServer = document.getElementById('vapi-btn-apply-server');
-  if (btnApplyServer) {
-    btnApplyServer.addEventListener('click', async () => {
-      const host = document.getElementById('vapi-select-host').value;
-      const portVal = parseInt(document.getElementById('vapi-input-port').value, 10) || 8933;
-      try {
-        const status = await window.__TAURI__.core.invoke('voice_api_set_config', {
-          host: host,
-          port: portVal,
-          requireAuth: null
-        });
-        vapiState.status = status;
-        await loadVoiceApiStatus();
-        showShortcutToast(`✓ Applied: ${status.base_url}`, true);
-      } catch (err) {
-        showShortcutToast(`Failed to update config: ${err}`, false);
-      }
-    });
-  }
-
-  // Toggle Require Auth
-  const toggleAuth = document.getElementById('vapi-toggle-require-auth');
-  if (toggleAuth) {
-    toggleAuth.addEventListener('click', async () => {
-      const cur = toggleAuth.getAttribute('aria-pressed') === 'true';
-      const next = !cur;
-      toggleAuth.setAttribute('aria-pressed', next ? 'true' : 'false');
-      try {
-        const status = await window.__TAURI__.core.invoke('voice_api_set_config', {
-          host: null,
-          port: null,
-          requireAuth: next
-        });
-        vapiState.status = status;
-        showShortcutToast(next ? '✓ Authentication required (Bearer token)' : 'Authentication disabled (open local access)', true);
-      } catch (err) {
-        showShortcutToast(`Failed to update auth: ${err}`, false);
-      }
-    });
-  }
-
-  // Copy Base URL
-  const btnCopyBase = document.getElementById('vapi-btn-copy-base-url');
-  if (btnCopyBase) {
-    btnCopyBase.addEventListener('click', () => {
-      const u = vapiState.status ? vapiState.status.base_url : 'http://127.0.0.1:8933';
-      navigator.clipboard.writeText(u).then(() => {
-        showShortcutToast(`✓ Copied ${u}`, true);
-      }).catch(() => {});
-    });
-  }
-
-  // Show / Hide Key Drawer
-  const btnShowCreate = document.getElementById('vapi-btn-show-create-key');
-  const drawer = document.getElementById('vapi-create-key-drawer');
-  const btnCancelKey = document.getElementById('vapi-btn-cancel-new-key');
-  const btnSubmitKey = document.getElementById('vapi-btn-submit-new-key');
-  const keyNameInput = document.getElementById('vapi-new-key-name');
-  const revealBox = document.getElementById('vapi-key-reveal-box');
-  const revealInput = document.getElementById('vapi-reveal-token-input');
-  const btnCopyReveal = document.getElementById('vapi-btn-copy-reveal-token');
-
-  if (btnShowCreate && drawer) {
-    btnShowCreate.addEventListener('click', () => {
-      drawer.style.display = drawer.style.display === 'none' ? 'block' : 'none';
-      if (keyNameInput) {
-        keyNameInput.value = '';
-        keyNameInput.focus();
-      }
-    });
-  }
-
-  if (btnCancelKey && drawer) {
-    btnCancelKey.addEventListener('click', () => {
-      drawer.style.display = 'none';
-    });
-  }
-
-  if (btnSubmitKey && keyNameInput) {
-    btnSubmitKey.addEventListener('click', async () => {
-      const name = keyNameInput.value.trim();
-      try {
-        const newKey = await window.__TAURI__.core.invoke('voice_api_create_key', { name });
-        if (drawer) drawer.style.display = 'none';
-        if (revealBox && revealInput) {
-          revealInput.value = newKey.key;
-          revealBox.style.display = 'block';
-        }
-        await loadVoiceApiKeys();
-        showShortcutToast('✓ API Key created!', true);
-      } catch (err) {
-        showShortcutToast(`Key creation failed: ${err}`, false);
-      }
-    });
-  }
-
-  if (btnCopyReveal && revealInput) {
-    btnCopyReveal.addEventListener('click', () => {
-      if (revealInput.value) {
-        navigator.clipboard.writeText(revealInput.value).then(() => {
-          showShortcutToast('✓ Copied secret key to clipboard', true);
-        }).catch(() => {});
-      }
-    });
-  }
-
-  // Doc Tabs
-  const docTabs = document.getElementById('vapi-doc-tabs');
-  if (docTabs) {
-    docTabs.querySelectorAll('button').forEach(btn => {
-      btn.addEventListener('click', () => {
-        docTabs.querySelectorAll('button').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        vapiState.activeDocTab = btn.dataset.tab;
-        updateDocSnippet();
-      });
-    });
-  }
-
-  // Copy Code
-  const btnCopyCode = document.getElementById('vapi-btn-copy-code');
-  if (btnCopyCode) {
-    btnCopyCode.addEventListener('click', () => {
-      const codeEl = document.getElementById('vapi-code-snippet');
-      if (codeEl) {
-        navigator.clipboard.writeText(codeEl.textContent).then(() => {
-          showShortcutToast('✓ Code snippet copied to clipboard', true);
-        }).catch(() => {});
-      }
-    });
-  }
-
-  // Live Playground Test Run
-  const btnTestRun = document.getElementById('vapi-btn-run-test');
-  const testText = document.getElementById('vapi-test-text');
-  const testVoice = document.getElementById('vapi-test-voice-select');
-  const testFormat = document.getElementById('vapi-test-format');
-  const testStatus = document.getElementById('vapi-test-status-pill');
-  const testAudio = document.getElementById('vapi-test-audio-player');
-
-  if (btnTestRun) {
-    btnTestRun.addEventListener('click', async () => {
-      const text = testText ? testText.value.trim() : '';
-      if (!text) {
-        showShortcutToast('Please enter text to test', false);
-        return;
-      }
-      const voice = testVoice ? testVoice.value : '';
-      const fmt = testFormat ? testFormat.value : 'mp3';
-      const status = vapiState.status || { base_url: 'http://127.0.0.1:8933' };
-
-      btnTestRun.disabled = true;
-      if (testStatus) {
-        testStatus.textContent = 'Synthesizing...';
-        testStatus.style.color = '#38bdf8';
-      }
-
-      const t0 = performance.now();
-      try {
-        const headers = { 'Content-Type': 'application/json' };
-        if (vapiState.status && vapiState.status.require_auth && vapiState.keys && vapiState.keys.length) {
-          headers['Authorization'] = `Bearer ${vapiState.keys[0].key}`;
-        }
-
-        const res = await fetch(`${status.base_url}/v1/audio/speech`, {
-          method: 'POST',
-          headers: headers,
-          body: JSON.stringify({
-            model: 'tts-1',
-            input: text,
-            voice: voice,
-            response_format: fmt,
-            speed: 1.0
-          })
-        });
-
-        const elapsed = Math.round(performance.now() - t0);
-        if (!res.ok) {
-          const errJson = await res.json().catch(() => ({}));
-          const errMsg = errJson && errJson.error ? errJson.error.message : `HTTP ${res.status}`;
-          if (testStatus) {
-            testStatus.textContent = `Error ${res.status}: ${errMsg}`;
-            testStatus.style.color = '#f87171';
-          }
-          return;
-        }
-
-        const blob = await res.blob();
-        const objUrl = URL.createObjectURL(blob);
-        if (testAudio) {
-          testAudio.src = objUrl;
-          testAudio.style.display = 'block';
-          testAudio.play().catch(() => {});
-        }
-        if (testStatus) {
-          testStatus.textContent = `✓ 200 OK (${elapsed}ms · ${(blob.size / 1024).toFixed(1)} KB)`;
-          testStatus.style.color = '#5eead4';
-        }
-      } catch (err) {
-        if (testStatus) {
-          testStatus.textContent = `Request failed: ${err.message || err}`;
-          testStatus.style.color = '#f87171';
-        }
-      } finally {
-        btnTestRun.disabled = false;
-      }
-    });
-  }
-}
-
-// Bind Voice API listeners on load
-bindVoiceApiEvents();
-
 // ==========================================
 // AI AUTO MONTAGE & SMART CUT STUDIO ENGINE
 // ==========================================
 let montageState = {
   aspect: '16:9',
+  advancedOpen: false, // 07/12/2026 — 1.0.8.14 Smart Cut one-click (option A): Advanced panel closed by default
   cut_fillers: true,
   cut_stutters: true,
   max_silence: 0.35,
@@ -9098,6 +8616,9 @@ async function refreshAutoMontageTab() {
 
     // Update UI Form Controls
     document.querySelectorAll('#montage-aspect-segmented .seg-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.aspect === montageState.aspect);
+    });
+    document.querySelectorAll('#montage-aspect-segmented-hero .seg-btn').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.aspect === montageState.aspect);
     });
 
@@ -9302,15 +8823,32 @@ async function saveMontageConfig() {
 }
 
 function bindAutoMontageEvents() {
-  // Aspect buttons
-  document.querySelectorAll('#montage-aspect-segmented .seg-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('#montage-aspect-segmented .seg-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      montageState.aspect = btn.dataset.aspect || '16:9';
-      saveMontageConfig();
-    });
+  // Aspect buttons (hero one-click bar + Live Preview column stay in sync)
+  const setMontageAspect = (asp) => {
+    montageState.aspect = asp || '16:9';
+    document.querySelectorAll('#montage-aspect-segmented .seg-btn, #montage-aspect-segmented-hero .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.aspect === montageState.aspect));
+    saveMontageConfig();
+  };
+  document.querySelectorAll('#montage-aspect-segmented .seg-btn, #montage-aspect-segmented-hero .seg-btn').forEach(btn => {
+    btn.addEventListener('click', () => setMontageAspect(btn.dataset.aspect));
   });
+
+  // 07/12/2026 — 1.0.8.14 Smart Cut one-click (option A): all option cards live
+  // behind the Advanced toggle, closed by default. Display only — the build
+  // pipeline (montage_worker.py) and all defaults are untouched.
+  const btnAdv = document.getElementById('btn-montage-toggle-advanced');
+  const advWrap = document.getElementById('montage-advanced-wrap');
+  const setMontageAdvancedOpen = (open) => {
+    montageState.advancedOpen = !!open;
+    if (advWrap) advWrap.style.display = open ? 'block' : 'none';
+    if (btnAdv) {
+      btnAdv.setAttribute('aria-expanded', open ? 'true' : 'false');
+      btnAdv.textContent = open ? '⚙️ Nâng cao ▾' : '⚙️ Nâng cao ▸';
+    }
+  };
+  if (btnAdv) btnAdv.addEventListener('click', () => setMontageAdvancedOpen(!montageState.advancedOpen));
+  window.setMontageAdvancedOpen = setMontageAdvancedOpen;
+  setMontageAdvancedOpen(false);
 
   // Story Director mode buttons
   document.querySelectorAll('#montage-director-mode-segmented .seg-btn').forEach(btn => {

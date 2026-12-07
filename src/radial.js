@@ -190,7 +190,7 @@ const FCOL = {
   dub_vc_auto: '#38bdf8', dub_vc_active: '#f59e0b', dub_vc_male: '#3b82f6', dub_vc_female: '#ec4899', dub_vc_andrew: '#5b9dff', dub_vc_ava: '#f43f5e', dub_vc_brian: '#10b981', dub_vc_emma: '#ffb020', dub_vc_namminh: '#ffb020', dub_vc_hoaimy: '#ff7ab8', dub_vc_keita: '#38bdf8', dub_vc_nanami: '#ff7ab8', dub_vc_yunxi: '#ffb020', dub_vc_xiaoxiao: '#ec4899', dub_vc_injoon: '#3fd2ff', dub_vc_sunhi: '#ff7ab8', dub_vc_alvaro: '#2fd08c', dub_vc_elvira: '#f43f5e', dub_vc_henri: '#9a7bff', dub_vc_denise: '#ec4899', dub_vc_cloned: '#a855f7',
   rev_vc_auto: '#38bdf8', rev_vc_active: '#f59e0b', rev_vc_andrew: '#5b9dff', rev_vc_ava: '#f43f5e', rev_vc_brian: '#10b981', rev_vc_emma: '#ffb020', rev_vc_namminh: '#ec4899', rev_vc_hoaimy: '#ff7ab8', rev_vc_cloned: '#a855f7', rev_clone_add_new: '#10b981',
   spk_vc_auto: '#38bdf8', spk_vc_namminh: '#ffb020', spk_vc_hoaimy: '#ff7ab8', spk_vc_andrew: '#5b9dff', spk_vc_ava: '#f43f5e', spk_vc_brian: '#10b981', spk_vc_cloned: '#a855f7', spk_clone_add_new: '#38bdf8',
-  ai_audiogram: '#10b981', ag_daily_cafe: '#f59e0b', ag_vinyl_vibes: '#ef4444', ag_after_dark: '#8b5cf6', ag_studio_pulse: '#2dd4bf',
+  ai_audiogram: '#10b981', ag_daily_cafe: '#f59e0b', ag_vinyl_vibes: '#ef4444', ag_after_dark: '#8b5cf6', ag_studio_pulse: '#2dd4bf', ag_sunset_drive: '#f97316', ag_neon_city: '#d946ef', ag_forest_calm: '#4ade80', ag_ocean_wave: '#38bdf8', ag_golden_hour: '#eab308',
   cloud_drop: '#38bdf8', cloud_gdrive: '#3b82f6', cloud_dropbox: '#0ea5e9', cloud_icloud: '#38bdf8', cloud_onedrive: '#6366f1', cloud_quick_link: '#10b981', cloud_zip_share: '#f59e0b', cloud_pc_to_phone: '#14b8a6', cloud_phone_drop: '#a855f7',
   cmp_img_web: '#10b981', cmp_img_200kb: '#38bdf8', cmp_img_500kb: '#10b981', cmp_img_1mb: '#f59e0b', cmp_img_auto: '#a855f7',
   smart_compress: '#10b981', cmp_10mb: '#38bdf8', cmp_25mb: '#2dd4bf', cmp_50mb: '#fbbf24', cmp_half: '#a855f7',
@@ -234,7 +234,7 @@ const SLICE_TO_CLOUDAI_FEAT = {
   ai_subtitles: 'sub_translate', to_srt: 'sub_translate', to_vtt: 'sub_translate', to_ass: 'sub_translate', to_transcript: 'sub_translate', sub_translate: 'sub_translate', sub_en: 'sub_translate', sub_vi: 'sub_translate', sub_zh: 'sub_translate', sub_ja: 'sub_translate', sub_ko: 'sub_translate', sub_es: 'sub_translate', sub_fr: 'sub_translate', sub_custom: 'sub_translate',
   ai_dubbing: 'ai_dubbing', dub_vi: 'ai_dubbing', dub_en: 'ai_dubbing', dub_zh: 'ai_dubbing', dub_ja: 'ai_dubbing', dub_ko: 'ai_dubbing', dub_es: 'ai_dubbing', dub_fr: 'ai_dubbing', dub_custom: 'ai_dubbing',
   ai_burn_captions: 'burn_captions', cap_beasty: 'burn_captions', cap_roleplay: 'burn_captions', cap_popline: 'burn_captions', cap_deep_diver: 'burn_captions', cap_one_punch: 'burn_captions', cap_glow: 'burn_captions',
-  ai_audiogram: 'ai_audiogram', ag_daily_cafe: 'ai_audiogram', ag_vinyl_vibes: 'ai_audiogram', ag_after_dark: 'ai_audiogram', ag_studio_pulse: 'ai_audiogram',
+  ai_audiogram: 'ai_audiogram', ag_daily_cafe: 'ai_audiogram', ag_vinyl_vibes: 'ai_audiogram', ag_after_dark: 'ai_audiogram', ag_studio_pulse: 'ai_audiogram', ag_sunset_drive: 'ai_audiogram', ag_neon_city: 'ai_audiogram', ag_forest_calm: 'ai_audiogram', ag_ocean_wave: 'ai_audiogram', ag_golden_hour: 'ai_audiogram',
   seo_alt: 'seo_alt',
   design_rename: 'rename_me',
   barcode_pdf: 'barcode_ai', design_barcode: 'barcode_ai', bc_only_png: 'barcode_ai', bc_with_photo: 'barcode_ai', bc_stamp_photo: 'barcode_ai', bc_sheet_a4: 'barcode_ai',
@@ -526,6 +526,11 @@ function fmtName(fmt) {
   if (id === 'ag_vinyl_vibes') return 'Vinyl Vibes';
   if (id === 'ag_after_dark') return 'After Dark';
   if (id === 'ag_studio_pulse') return 'Studio Pulse';
+  if (id === 'ag_sunset_drive') return 'Sunset Drive';
+  if (id === 'ag_neon_city') return 'Neon City';
+  if (id === 'ag_forest_calm') return 'Forest Calm';
+  if (id === 'ag_ocean_wave') return 'Ocean Wave';
+  if (id === 'ag_golden_hour') return 'Golden Hour';
   if (id === 'cloud_drop') return 'Cloud Drop';
   if (id === 'cloud_gdrive') return 'Google Drive';
   if (id === 'cloud_dropbox') return 'Dropbox';
@@ -926,7 +931,7 @@ function showProTooltip(fmt, label) {
   tooltipEl.classList.remove('hidden');
 }
 function showSizeTooltip(fmt, label) {
-  const isOp = (['vector_svg', 'seo_alt', 'design_open_tpl_ring', 'design_cutout_png', 'design_watermark', 'design_iconize', 'design_barcode', 'barcode_pdf', 'bc_only_png', 'bc_with_photo', 'bc_stamp_photo', 'bc_sheet_a4', 'bc_custom_input', 'design_rename', 'ai_upscale', 'upscale_2x', 'upscale_4x', 'compress', 'split', 'merge', 'merge_video', 'merge_img_pdf', 'cmp_img_web', 'cmp_img_200kb', 'cmp_img_500kb', 'cmp_img_1mb', 'cmp_img_auto', 'smart_compress', 'cmp_10mb', 'cmp_25mb', 'cmp_50mb', 'cmp_half', 'ocr_text', 'doc_to_mp3', 'clean_privacy', 'cloud_pc_to_phone', 'cloud_phone_drop', 'ai_studio', 'ai_shorts', 'ai_summary', 'ai_compilation', 'ai_clean_um', 'ai_auto_build', 'ai_review', 'rev_pin_1', 'rev_pin_2', 'rev_pin_3', 'rev_pin_4', 'rev_pin_5', 'rev_custom', 'ai_subtitles', 'to_srt', 'to_vtt', 'to_ass', 'to_transcript', 'sub_translate', 'sub_to_voice', 'sub_en', 'sub_vi', 'sub_zh', 'sub_ja', 'sub_ko', 'sub_es', 'sub_fr', 'sub_custom', 'ai_burn_captions', 'auto_montage', 'cap_beasty', 'cap_roleplay', 'cap_popline', 'cap_deep_diver', 'cap_one_punch', 'cap_glow', 'ai_dubbing', 'dub_vi', 'dub_en', 'dub_zh', 'dub_ja', 'dub_ko', 'dub_es', 'dub_fr', 'dub_custom', 'dub_style_default', 'dub_style_beasty', 'dub_style_roleplay', 'dub_style_popline', 'dub_style_deep_diver', 'dub_style_one_punch', 'dub_style_glow', 'dub_style_none', 'ai_audiogram', 'ag_daily_cafe', 'ag_vinyl_vibes', 'ag_after_dark', 'ag_studio_pulse', 'ai_back', 'dub_clone_add_new', 'spk_clone_add_new'].includes(fmt.id) || fmt.id.startsWith('tpl_') || fmt.id.startsWith('dub_vc_') || fmt.id.startsWith('rev_vc_') || fmt.id.startsWith('dub_clone_') || fmt.id.startsWith('spk_vc_') || fmt.id.startsWith('spk_clone_'));
+  const isOp = (['vector_svg', 'seo_alt', 'design_open_tpl_ring', 'design_cutout_png', 'design_watermark', 'design_iconize', 'design_barcode', 'barcode_pdf', 'bc_only_png', 'bc_with_photo', 'bc_stamp_photo', 'bc_sheet_a4', 'bc_custom_input', 'design_rename', 'ai_upscale', 'upscale_2x', 'upscale_4x', 'compress', 'split', 'merge', 'merge_video', 'merge_img_pdf', 'cmp_img_web', 'cmp_img_200kb', 'cmp_img_500kb', 'cmp_img_1mb', 'cmp_img_auto', 'smart_compress', 'cmp_10mb', 'cmp_25mb', 'cmp_50mb', 'cmp_half', 'ocr_text', 'doc_to_mp3', 'clean_privacy', 'cloud_pc_to_phone', 'cloud_phone_drop', 'ai_studio', 'ai_shorts', 'ai_summary', 'ai_compilation', 'ai_clean_um', 'ai_auto_build', 'ai_review', 'rev_pin_1', 'rev_pin_2', 'rev_pin_3', 'rev_pin_4', 'rev_pin_5', 'rev_custom', 'ai_subtitles', 'to_srt', 'to_vtt', 'to_ass', 'to_transcript', 'sub_translate', 'sub_to_voice', 'sub_en', 'sub_vi', 'sub_zh', 'sub_ja', 'sub_ko', 'sub_es', 'sub_fr', 'sub_custom', 'ai_burn_captions', 'auto_montage', 'cap_beasty', 'cap_roleplay', 'cap_popline', 'cap_deep_diver', 'cap_one_punch', 'cap_glow', 'ai_dubbing', 'dub_vi', 'dub_en', 'dub_zh', 'dub_ja', 'dub_ko', 'dub_es', 'dub_fr', 'dub_custom', 'dub_style_default', 'dub_style_beasty', 'dub_style_roleplay', 'dub_style_popline', 'dub_style_deep_diver', 'dub_style_one_punch', 'dub_style_glow', 'dub_style_none', 'ai_audiogram', 'ag_daily_cafe', 'ag_vinyl_vibes', 'ag_after_dark', 'ag_studio_pulse', 'ag_sunset_drive', 'ag_neon_city', 'ag_forest_calm', 'ag_ocean_wave', 'ag_golden_hour', 'ai_back', 'dub_clone_add_new', 'spk_clone_add_new'].includes(fmt.id) || fmt.id.startsWith('tpl_') || fmt.id.startsWith('dub_vc_') || fmt.id.startsWith('rev_vc_') || fmt.id.startsWith('dub_clone_') || fmt.id.startsWith('spk_vc_') || fmt.id.startsWith('spk_clone_'));
   const proTagHtml = needsPro(fmt) ? `<span class="tag pro">PRO</span>` : '';
   tooltipTitle(`<span>${label}</span>${proTagHtml}${isOp ? '' : `<span class="tag">${t('estimate_tag')}</span>`}`);
   const sizeEl = $('tooltip-size'), deltaEl = $('tooltip-delta'), textEl = $('tooltip-text');
@@ -2163,6 +2168,11 @@ async function openAiRing2(mode = 'ai_studio') {
       { id: 'ag_vinyl_vibes', pro: true, soon: false, hidden: false },
       { id: 'ag_after_dark', pro: true, soon: false, hidden: false },
       { id: 'ag_studio_pulse', pro: true, soon: false, hidden: false },
+      { id: 'ag_sunset_drive', pro: true, soon: false, hidden: false },
+      { id: 'ag_neon_city', pro: true, soon: false, hidden: false },
+      { id: 'ag_forest_calm', pro: true, soon: false, hidden: false },
+      { id: 'ag_ocean_wave', pro: true, soon: false, hidden: false },
+      { id: 'ag_golden_hour', pro: true, soon: false, hidden: false },
     ];
     const orderedAg = [
       ...allAg.filter(f => f.id === defId),

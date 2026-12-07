@@ -15,7 +15,6 @@ pub mod security;
 pub mod task_queue;
 pub mod video_downloader;
 pub mod voice_studio;
-pub mod voice_api;
 
 use tauri::Manager;
 use tauri_plugin_autostart::ManagerExt;
@@ -225,8 +224,6 @@ pub fn run() {
             // Start global instant shortcut listener
             hotkey::spawn_shift_hold_listener(app.handle().clone());
 
-            // Start Voice Studio Local REST API Server if enabled
-            voice_api::spawn_server(app.handle().clone());
 
             // Auto-resume any tasks that were still running before an unexpected shutdown
             let resume_handle = app.handle().clone();
@@ -342,12 +339,6 @@ pub fn run() {
             hotkey::show_quick_download_cmd,
             hotkey::hide_quick_download_cmd,
             hotkey::toggle_quick_download_cmd,
-            voice_api::voice_api_get_status,
-            voice_api::voice_api_set_enabled,
-            voice_api::voice_api_set_config,
-            voice_api::voice_api_get_keys,
-            voice_api::voice_api_create_key,
-            voice_api::voice_api_delete_key,
             config::set_montage_config,
             convert_cmd::pick_files,
             convert_cmd::run_auto_montage_cmd,
