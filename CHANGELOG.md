@@ -2,6 +2,14 @@
 
 All notable changes to Pizza Converter. Format: date, what changed, why (short).
 
+## [1.0.8.19] - 2026-12-08
+
+### Added
+- **AI Video Review and burn-captions now automatically read an existing SRT next to the input video (Ken order 08/12/2026).** Dubbing already reused its sidecar subtitles (with a dialog); review and burn always ran Whisper again. They now check subtitle files beside the input first and use the first usable one with no dialog, while the progress log names the file and segment count and says Whisper is being skipped. Review prefers `<stem>.srt`, then `<stem>_<lang>.srt`, `<stem>.<lang>.srt`, and the dub sidecar `<stem>_dub_<lang>.srt`; burn prefers the target-language patterns first, then `<stem>.srt`, so an already-translated subtitle is not translated again. A generic exact-stem SRT is treated as the source transcript (burn still translates it when a target language is selected); a language-tagged SRT is treated as already translated. SRT cues get evenly spaced word timings for kinetic captions, HTML/ASS markup is stripped, common encodings are accepted, and review validates cues against the real video duration. Missing, empty, corrupt, or out-of-range subtitle files are skipped with a warning and the job falls back to Whisper exactly as before - a bad SRT never kills the job. Scope is review + burn only; shorts/auto-build/summary still transcribe with Whisper.
+
+### Tests
+- New `tests/test_10819.py` (Tier 5, 13 tests): candidate priority for review/burn/no-target/dubbed input, exact and target-language SRT loading with word timings, corrupt exact file falling through to a valid target file, missing/empty/corrupt files returning None for Whisper fallback, duration filtering/clamping, and burn/review wiring (helper checked before Whisper, progress names existing subtitles + skipping Whisper, burn skips re-translation for target-language SRTs). The new tests failed before the change (3 failures + 10 errors) and pass after it. Full suite: Python 362/362, Rust `pizza-converter` package 97/97 (`cargo test --release -p pizza-converter`). The separate `convertx-engine` crate was not touched; its 8 pre-existing Free/Pro gating test failures remain a separate decision.
+
 ## [1.0.8.18] - 2026-12-08
 
 ### Fixed

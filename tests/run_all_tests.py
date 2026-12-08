@@ -85,6 +85,11 @@ from test_10817 import (
 from test_10818 import (
     TestEmbeddedScriptUndefinedNames, TestRenderSpeedEncoderWiring,
 )
+# 08/12/2026 - 1.0.8.19: existing SRT auto-read for review + burn captions.
+from test_10819 import (
+    TestExistingSubtitleCandidates, TestLoadExistingSubtitles,
+    TestExistingSubtitleWiring,
+)
 
 def run_suite(tiers=None, verbose=False, json_output=False):
     suite = unittest.TestSuite()
@@ -116,7 +121,9 @@ def run_suite(tiers=None, verbose=False, json_output=False):
                 TestRenderSpeedWiring, TestAudiogramFourteenWiring, TestAudiogramAIRenders,
                 TestAudiogramPhotoCommand, TestAudiogramPhotoPicker, TestAudiogramPhotoFallback,
                 TestLazyAudiogramLoader, TestLiveDemoFillsPanel, TestRadialBadgeScale,
-                TestEmbeddedScriptUndefinedNames, TestRenderSpeedEncoderWiring):
+                TestEmbeddedScriptUndefinedNames, TestRenderSpeedEncoderWiring,
+                TestExistingSubtitleCandidates, TestLoadExistingSubtitles,
+                TestExistingSubtitleWiring):
         tier5_suite.addTests(loader.loadTestsFromTestCase(_tc))
 
     tier_map = {

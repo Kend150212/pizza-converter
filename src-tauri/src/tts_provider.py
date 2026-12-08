@@ -2506,6 +2506,221 @@ def load_dub_sidecar(out_path, target_lang):
     return None
 
 
+# ---------------------------------------------------------------------------
+# Existing subtitle auto-read for review + burn captions (08/12/2026)
+# ---------------------------------------------------------------------------
+# Ken order 08/12/2026: if a usable SRT already sits next to the input
+# video, AI Video Review and burn-captions use it automatically (no dialog)
+# instead of always running Whisper.  Candidate names follow the app's own
+# subtitle/dub output naming (`<stem>.srt`, `<stem>_<lang>.srt`,
+# `<stem>_dub_<lang>.srt`) plus the common external `<stem>.<lang>.srt`.
+# A generic exact-stem SRT is treated as the source transcript; a
+# target-language-tagged SRT is already translated.  Loading never raises:
+# missing/corrupt/empty/out-of-range files fall back to Whisper, exactly
+# like the dub-sidecar philosophy above.
+
+
+def _subtitle_lang_variants(target_lang):
+    raw = str(target_lang or "").strip().lower().replace("_", "-")
+    variants = []
+    for value in (raw, _norm_lang_code(raw)):
+        if value and value not in variants:
+            variants.append(value)
+    return variants
+
+
+def existing_subtitle_candidates(in_path, target_lang=None,
+                                 prefer_target_language=False):
+    """Ordered SRT candidates next to `in_path`.
+
+    Each candidate is {path, inferred_lang, already_target, kind}.
+    Review prefers the exact-stem source transcript first; burn prefers a
+    target-language file first so an already-translated subtitle is not
+    translated again.  With no target language only the exact stem is
+    considered, so an unrelated language file is never picked silently.
+    """
+    try:
+        base, _ext = os.path.splitext(str(in_path or ""))
+        if not base:
+            return []
+        stem = os.path.basename(base)
+        target = _norm_lang_code(target_lang)
+        variants = _subtitle_lang_variants(target_lang)
+
+        exact_inferred = ""
+        exact_already = False
+        if target:
+            low_stem = stem.lower()
+            for variant in variants:
+                if low_stem.endswith(("_dub_" + variant, "_" + variant,
+                                      "." + variant)):
+                    exact_inferred = target
+                    exact_already = True
+                    break
+        exact = {
+            "path": base + ".srt",
+            "inferred_lang": exact_inferred,
+            "already_target": exact_already,
+            "kind": "exact",
+        }
+        if exact_already:
+            return [exact]
+
+        target_candidates = []
+        for variant in variants:
+            target_candidates.extend([
+                {
+                    "path": f"{base}_{variant}.srt",
+                    "inferred_lang": target,
+                    "already_target": True,
+                    "kind": "target_underscore",
+                },
+                {
+                    "path": f"{base}.{variant}.srt",
+                    "inferred_lang": target,
+                    "already_target": True,
+                    "kind": "target_dot",
+                },
+                {
+                    "path": f"{base}_dub_{variant}.srt",
+                    "inferred_lang": target,
+                    "already_target": True,
+                    "kind": "dub_sidecar",
+                },
+            ])
+
+        ordered = (target_candidates + [exact]
+                   if prefer_target_language else [exact] + target_candidates)
+        deduped = []
+        seen = set()
+        for cand in ordered:
+            key = os.path.normcase(os.path.abspath(cand["path"]))
+            if key in seen:
+                continue
+            seen.add(key)
+            deduped.append(cand)
+        return deduped
+    except Exception:
+        return []
+
+
+def _clean_existing_subtitle_text(text):
+    import html
+
+    txt = html.unescape(str(text or ""))
+    txt = re.sub(r"\{[^}]*\}", " ", txt)
+    txt = re.sub(r"<[^>]+>", " ", txt)
+    return re.sub(r"\s+", " ", txt).strip()
+
+
+def _existing_subtitle_words(text, start, end):
+    """Even word timings for an SRT cue (SRT has no word timestamps)."""
+    tokens = [t for t in str(text or "").split() if t]
+    if len(tokens) <= 1 and len(text or "") > 4:
+        tokens = [text[i:i + 3] for i in range(0, len(text), 3)]
+    if not tokens:
+        return []
+    step = max(0.01, float(end) - float(start)) / float(len(tokens))
+    return [
+        {
+            "word": token,
+            "start": float(start) + idx * step,
+            "end": float(start) + (idx + 1) * step,
+        }
+        for idx, token in enumerate(tokens)
+    ]
+
+
+def _read_existing_subtitle_text(path):
+    with open(path, "rb") as f:
+        data = f.read()
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16")
+    for encoding in ("utf-8-sig", "cp1258", "cp1252"):
+        try:
+            return data.decode(encoding)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    return data.decode("utf-8", errors="replace")
+
+
+def load_existing_subtitles(in_path, target_lang=None, duration=None,
+                            prefer_target_language=False):
+    """Load the first usable SRT next to `in_path`, or None.
+
+    Returns {path, inferred_lang, already_target, kind, segments}; each
+    segment is {start, end, text, orig_text, trans_text, words}.  A
+    generic exact-stem file is the source transcript (`trans_text` empty);
+    a target-tagged file is already translated (`trans_text` filled).
+    Never raises: unusable candidates are logged and skipped, and None
+    tells the caller to fall back to Whisper.
+    """
+    try:
+        dur = None
+        try:
+            if duration is not None and float(duration) > 0:
+                dur = float(duration)
+        except (TypeError, ValueError):
+            dur = None
+
+        for cand in existing_subtitle_candidates(
+                in_path, target_lang,
+                prefer_target_language=prefer_target_language):
+            path = cand["path"]
+            if not os.path.isfile(path):
+                continue
+            try:
+                parsed = parse_srt_text(_read_existing_subtitle_text(path))
+                segments = []
+                for raw in parsed or []:
+                    text = _clean_existing_subtitle_text(raw.get("text"))
+                    try:
+                        start = max(0.0, float(raw.get("start")))
+                        end = float(raw.get("end"))
+                    except (TypeError, ValueError):
+                        continue
+                    if not text or end <= start or start > 86400.0:
+                        continue
+                    if dur is not None:
+                        if start >= dur:
+                            continue
+                        end = min(end, dur)
+                        if end <= start:
+                            continue
+                    segments.append({
+                        "start": start,
+                        "end": end,
+                        "text": text,
+                        "orig_text": text,
+                        "trans_text": text if cand["already_target"] else "",
+                        "words": _existing_subtitle_words(text, start, end),
+                    })
+                segments.sort(key=lambda s: (s["start"], s["end"]))
+                if segments:
+                    return {
+                        "path": path,
+                        "inferred_lang": cand["inferred_lang"],
+                        "already_target": bool(cand["already_target"]),
+                        "kind": cand["kind"],
+                        "segments": segments,
+                    }
+                sys.stderr.write(
+                    "[WARN] Existing subtitle file has no usable cues: "
+                    f"{path}; trying next candidate / Whisper fallback.\n"
+                )
+            except Exception as e:
+                sys.stderr.write(
+                    "[WARN] Existing subtitle file unreadable "
+                    f"({path}: {e}); trying next candidate / Whisper fallback.\n"
+                )
+    except Exception as e:
+        sys.stderr.write(
+            f"[WARN] Existing subtitle lookup failed ({e}); "
+            "falling back to Whisper.\n"
+        )
+    return None
+
+
 def _trim_pcm_to_seconds(pcm, seconds, sr):
     """Trim PCM to `seconds` with a 40ms fade-out so a cut cue never clicks."""
     n = int(max(0.0, float(seconds)) * sr)

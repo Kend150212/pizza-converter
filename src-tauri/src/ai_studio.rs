@@ -1718,6 +1718,7 @@ pub fn run_ai_burn_captions(
     let script = r#"
 import sys, os, re, json, shutil, tempfile, subprocess, threading, concurrent.futures, urllib.request, urllib.parse
 import cloud_ai_bridge
+import tts_provider
 
 cloud_ai_bridge.configure_utf8_stdio()
 cloud_ai_bridge.install_pyav19_compat_shim()
@@ -1902,64 +1903,81 @@ def translate_batch_offline(texts, target_lang):
 tmp_dir = tempfile.mkdtemp(prefix="pizza_burn_cap_")
 try:
     SAFE_CPU = max(2, min((os.cpu_count() or 8) - 2, int((os.cpu_count() or 8) * 0.75)))
-    print("PROGRESS:8:Extracting 16kHz audio stream...", flush=True)
-    tmp_wav = os.path.join(tmp_dir, "audio.wav")
-    subprocess.run(
-        [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error",
-         "-threads", str(SAFE_CPU),
-         "-i", in_path, "-vn", "-ac", "1", "-ar", "16000", "-f", "wav", tmp_wav],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=CREATE_NO_WINDOW, check=False
-    )
-    if not os.path.isfile(tmp_wav) or os.path.getsize(tmp_wav) < 512:
-        raise RuntimeError("Input video contains no audio stream to caption.")
+    # 08/12/2026 (1.0.8.19, Ken order): automatically reuse a usable SRT
+    # next to the input instead of always running Whisper.  Burn prefers a
+    # target-language file (already translated); a generic exact-stem SRT
+    # is treated as the source transcript and translated below if needed.
+    existing_sub = tts_provider.load_existing_subtitles(
+        in_path, target_lang=target_lang, prefer_target_language=True)
+    existing_sub_already_target = bool(
+        existing_sub and existing_sub.get("already_target"))
+    if existing_sub:
+        segs = existing_sub["segments"]
+        print(
+            f"PROGRESS:18:Using existing subtitles from "
+            f"{os.path.basename(existing_sub['path'])} "
+            f"({len(segs)} segments); skipping Whisper transcription...",
+            flush=True,
+        )
+    else:
+        print("PROGRESS:8:Extracting 16kHz audio stream...", flush=True)
+        tmp_wav = os.path.join(tmp_dir, "audio.wav")
+        subprocess.run(
+            [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error",
+             "-threads", str(SAFE_CPU),
+             "-i", in_path, "-vn", "-ac", "1", "-ar", "16000", "-f", "wav", tmp_wav],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=CREATE_NO_WINDOW, check=False
+        )
+        if not os.path.isfile(tmp_wav) or os.path.getsize(tmp_wav) < 512:
+            raise RuntimeError("Input video contains no audio stream to caption.")
 
-    print("PROGRESS:15:Loading Whisper AI (GPU/CUDA + 75% CPU Budget)...", flush=True)
-    from faster_whisper import WhisperModel
-    hf_cache = os.path.expanduser("~/.cache/huggingface/hub")
-    has_medium = os.path.isdir(os.path.join(hf_cache, "models--Systran--faster-whisper-medium"))
-    has_base = os.path.isdir(os.path.join(hf_cache, "models--Systran--faster-whisper-base"))
-    model_name = "medium" if (tier == "ultra" and has_medium) else ("base" if has_base else ("medium" if has_medium else "base"))
-    model = None
-    try:
-        import ctranslate2
-        if ctranslate2.get_cuda_device_count() > 0:
-            model = WhisperModel(model_name, device="cuda", compute_type="int8_float16")
-    except Exception:
+        print("PROGRESS:15:Loading Whisper AI (GPU/CUDA + 75% CPU Budget)...", flush=True)
+        from faster_whisper import WhisperModel
+        hf_cache = os.path.expanduser("~/.cache/huggingface/hub")
+        has_medium = os.path.isdir(os.path.join(hf_cache, "models--Systran--faster-whisper-medium"))
+        has_base = os.path.isdir(os.path.join(hf_cache, "models--Systran--faster-whisper-base"))
+        model_name = "medium" if (tier == "ultra" and has_medium) else ("base" if has_base else ("medium" if has_medium else "base"))
         model = None
-    if model is None:
-        model = WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=SAFE_CPU, num_workers=max(1, min(3, SAFE_CPU // 4)))
-    segs_gen, info = model.transcribe(
-        tmp_wav, language=None, beam_size=2, word_timestamps=True,
-        vad_filter=False, condition_on_previous_text=False, no_speech_threshold=0.6
-    )
-    dur_est = max(1.0, float(getattr(info, "duration", 60.0) or 60.0))
-    last_p = -1
-    segs = []
-    for s in segs_gen:
-        if getattr(s, "no_speech_prob", 0.0) > 0.85:
-            continue
-        cur_p = 18 + int(min(1.0, float(s.end) / dur_est) * 44)
-        if cur_p >= last_p + 2:
-            last_p = cur_p
-            print(f"PROGRESS:{cur_p}:Transcribing word timestamps ({int(s.end)}s / {int(dur_est)}s)...", flush=True)
-        wlist = []
-        if s.words:
-            for w in s.words:
-                wt = (w.word or "").strip()
-                if wt:
-                    ws = float(w.start)
-                    we = float(w.end)
-                    if we - ws > 0.72:
-                        ws = max(ws, we - 0.50)
-                    wlist.append({"word": wt, "start": ws, "end": we})
-        txt = (s.text or "").strip()
-        if txt:
-            segs.append({"start": float(s.start), "end": float(s.end), "text": txt, "words": wlist})
+        try:
+            import ctranslate2
+            if ctranslate2.get_cuda_device_count() > 0:
+                model = WhisperModel(model_name, device="cuda", compute_type="int8_float16")
+        except Exception:
+            model = None
+        if model is None:
+            model = WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=SAFE_CPU, num_workers=max(1, min(3, SAFE_CPU // 4)))
+        segs_gen, info = model.transcribe(
+            tmp_wav, language=None, beam_size=2, word_timestamps=True,
+            vad_filter=False, condition_on_previous_text=False, no_speech_threshold=0.6
+        )
+        dur_est = max(1.0, float(getattr(info, "duration", 60.0) or 60.0))
+        last_p = -1
+        segs = []
+        for s in segs_gen:
+            if getattr(s, "no_speech_prob", 0.0) > 0.85:
+                continue
+            cur_p = 18 + int(min(1.0, float(s.end) / dur_est) * 44)
+            if cur_p >= last_p + 2:
+                last_p = cur_p
+                print(f"PROGRESS:{cur_p}:Transcribing word timestamps ({int(s.end)}s / {int(dur_est)}s)...", flush=True)
+            wlist = []
+            if s.words:
+                for w in s.words:
+                    wt = (w.word or "").strip()
+                    if wt:
+                        ws = float(w.start)
+                        we = float(w.end)
+                        if we - ws > 0.72:
+                            ws = max(ws, we - 0.50)
+                        wlist.append({"word": wt, "start": ws, "end": we})
+            txt = (s.text or "").strip()
+            if txt:
+                segs.append({"start": float(s.start), "end": float(s.end), "text": txt, "words": wlist})
 
     if not segs:
         raise RuntimeError("No spoken dialogue detected in video to caption.")
 
-    if target_lang and segs:
+    if target_lang and segs and not existing_sub_already_target:
         print(f"PROGRESS:63:Translating captions -> {target_lang.upper()}...", flush=True)
         cloud_segs, used_cloud = cloud_ai_bridge.translate_timed_segments_cloud(
             segs,
@@ -5642,38 +5660,54 @@ try:
         for i in range(n_hops)
     ], dtype=np.float32)
 
-    emit_prog(12, "Transcribing video with Whisper AI for Story Recap...")
-    from faster_whisper import WhisperModel
-    hf_cache = os.path.expanduser("~/.cache/huggingface/hub")
-    has_base = os.path.isdir(os.path.join(hf_cache, "models--Systran--faster-whisper-base"))
-    has_medium = os.path.isdir(os.path.join(hf_cache, "models--Systran--faster-whisper-medium"))
-    model_name = "base" if has_base else ("medium" if has_medium else "base")
-    model = None
-    try:
-        import ctranslate2
-        if ctranslate2.get_cuda_device_count() > 0:
-            model = WhisperModel(model_name, device="cuda", compute_type="int8_float16")
-    except Exception:
+    # 08/12/2026 (1.0.8.19, Ken order): automatically reuse a usable SRT
+    # next to the input instead of always running Whisper.  Review prefers
+    # the exact-stem source transcript, then target-language patterns; cues
+    # are validated against the real video duration.  Unusable files fall
+    # back to Whisper below and never kill the job.
+    existing_sub = tts_provider.load_existing_subtitles(
+        in_path, target_lang=lang_code, duration=video_dur)
+    if existing_sub:
+        segs = existing_sub["segments"]
+        emit_prog(
+            37,
+            f"Using existing subtitles from "
+            f"{os.path.basename(existing_sub['path'])} "
+            f"({len(segs)} segments); skipping Whisper transcription...",
+        )
+    else:
+        emit_prog(12, "Transcribing video with Whisper AI for Story Recap...")
+        from faster_whisper import WhisperModel
+        hf_cache = os.path.expanduser("~/.cache/huggingface/hub")
+        has_base = os.path.isdir(os.path.join(hf_cache, "models--Systran--faster-whisper-base"))
+        has_medium = os.path.isdir(os.path.join(hf_cache, "models--Systran--faster-whisper-medium"))
+        model_name = "base" if has_base else ("medium" if has_medium else "base")
         model = None
-    if model is None:
-        model = WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=SAFE_CPU, num_workers=max(1, min(3, SAFE_CPU // 4)))
+        try:
+            import ctranslate2
+            if ctranslate2.get_cuda_device_count() > 0:
+                model = WhisperModel(model_name, device="cuda", compute_type="int8_float16")
+        except Exception:
+            model = None
+        if model is None:
+            model = WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=SAFE_CPU, num_workers=max(1, min(3, SAFE_CPU // 4)))
 
-    segs_gen, _info = model.transcribe(
-        tmp_wav, language=None, beam_size=2, word_timestamps=False,
-        vad_filter=False, condition_on_previous_text=False, no_speech_threshold=0.6
-    )
-    segs = []
-    last_p = -1
-    for s in segs_gen:
-        if getattr(s, "no_speech_prob", 0.0) > 0.85:
-            continue
-        cur_p = 14 + int(min(1.0, float(s.end) / video_dur) * 23)
-        if cur_p >= last_p + 2:
-            last_p = cur_p
-            emit_prog(cur_p, f"Analyzing story beats ({int(s.end)}s / {int(video_dur)}s)...")
-        txt = (s.text or "").strip()
-        if txt:
-            segs.append({"start": float(s.start), "end": float(s.end), "text": txt})
+        segs_gen, _info = model.transcribe(
+            tmp_wav, language=None, beam_size=2, word_timestamps=False,
+            vad_filter=False, condition_on_previous_text=False, no_speech_threshold=0.6
+        )
+        segs = []
+        last_p = -1
+        for s in segs_gen:
+            if getattr(s, "no_speech_prob", 0.0) > 0.85:
+                continue
+            cur_p = 14 + int(min(1.0, float(s.end) / video_dur) * 23)
+            if cur_p >= last_p + 2:
+                last_p = cur_p
+                emit_prog(cur_p, f"Analyzing story beats ({int(s.end)}s / {int(video_dur)}s)...")
+            txt = (s.text or "").strip()
+            if txt:
+                segs.append({"start": float(s.start), "end": float(s.end), "text": txt})
 
     title_str = clean_title_from_filename(in_path)
     detected_genre = detect_video_genre(segs, title_str, genre_cfg)
