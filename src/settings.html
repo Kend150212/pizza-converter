@@ -1963,21 +1963,21 @@ main { flex:1; padding:8px 18px 18px 12px; overflow-y:auto; }
               </div>
               <div class="row-sub">Stitch multiple raw clips into a seamless master video. Neural AI removes filler words ("um, uh, er, like, you know"), false starts, and dead air while maintaining emotional voice pacing and syllable cushions.</div>
             </div>
-            <button class="btn btn-primary" id="btn-montage-quick-render" style="padding: 9px 18px; font-weight: 600; background: #0071e3; color: #fff; border: none; border-radius: 8px; display: flex; align-items: center; gap: 8px; box-shadow: 0 1px 3px rgba(0, 113, 227, 0.25); cursor: pointer;">
+            <button class="btn btn-primary" id="btn-montage-quick-render" style="padding: 9px 18px; font-weight: 600; background: #0071e3; color: #fff; border: none; border-radius: 8px; display: flex; align-items: center; gap: 8px; box-shadow: 0 1px 3px rgba(0, 113, 227, 0.25); cursor: pointer; flex-shrink: 0; white-space: nowrap;">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-              <span>Chọn video → Dựng ngay</span>
+              <span data-i18n="montage_quick_build">Pick video → Build</span>
             </button>
           </div>
           <div class="row" style="padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.08); margin-top: 10px;">
             <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-              <span style="font-size: 11.5px; font-weight: 700; color: #cbd5e1;">Khung hình:</span>
+              <span id="montage-frame-label" data-i18n="montage_frame_label" style="font-size: 11.5px; font-weight: 700; color: #cbd5e1;">Frame:</span>
               <div class="segmented-control" id="montage-aspect-segmented-hero">
                 <button class="seg-btn active" data-aspect="16:9">16:9 Wide</button>
                 <button class="seg-btn" data-aspect="9:16">9:16 Shorts</button>
                 <button class="seg-btn" data-aspect="1:1">1:1 Square</button>
               </div>
             </div>
-            <button class="btn btn-outline" id="btn-montage-toggle-advanced" aria-expanded="false" style="padding: 7px 14px; font-size: 12px; font-weight: 600; border: 1px solid rgba(255,255,255,0.2); color: #f4f6fb; border-radius: 8px; cursor: pointer;">⚙️ Nâng cao ▸</button>
+            <button class="btn btn-outline" id="btn-montage-toggle-advanced" aria-expanded="false" aria-controls="montage-advanced-wrap" style="padding: 7px 14px; font-size: 12px; font-weight: 600; border: 1px solid rgba(255,255,255,0.2); color: #f4f6fb; border-radius: 8px; cursor: pointer;"><span aria-hidden="true">⚙️</span> <span data-i18n="montage_advanced">Advanced</span> <span id="montage-advanced-arrow" aria-hidden="true">▸</span></button>
           </div>
         </div>
 
@@ -1985,6 +1985,26 @@ main { flex:1; padding:8px 18px 18px 12px; overflow-y:auto; }
         <div class="montage-split-container">
           <!-- LEFT COLUMN: SETTINGS PIPELINE -->
           <div class="montage-col-settings">
+            <!-- 08/12/2026 (1.0.9.1): closed-state summary fills the left column;
+                 the full Advanced cards below are unchanged. -->
+            <div class="card montage-quick-panel" id="montage-quick-panel">
+              <div class="montage-quick-head">
+                <div>
+                  <div class="card-section-title" data-i18n="montage_quick_title">Quick build</div>
+                  <div class="row-sub" data-i18n="montage_quick_sub">Your saved settings are ready. Open Advanced to change them.</div>
+                </div>
+                <span class="montage-quick-badge" data-i18n="montage_quick_badge">Ready</span>
+              </div>
+              <div class="montage-quick-grid">
+                <div class="montage-quick-item"><span class="montage-quick-icon" aria-hidden="true">🤖</span><div><div class="montage-quick-item-title" data-i18n="montage_quick_director_title">AI Director</div><div class="montage-quick-item-sub" data-i18n="montage_quick_director_sub">Orders scenes into a story arc</div></div></div>
+                <div class="montage-quick-item"><span class="montage-quick-icon" aria-hidden="true">✂️</span><div><div class="montage-quick-item-title" data-i18n="montage_quick_pacing_title">Smart pacing</div><div class="montage-quick-item-sub" data-i18n="montage_quick_pacing_sub">Removes fillers, stutters and dead air</div></div></div>
+                <div class="montage-quick-item"><span class="montage-quick-icon" aria-hidden="true">💬</span><div><div class="montage-quick-item-title" data-i18n="montage_quick_captions_title">Captions</div><div class="montage-quick-item-sub" data-i18n="montage_quick_captions_sub">Burns styled word-by-word captions</div></div></div>
+                <div class="montage-quick-item"><span class="montage-quick-icon" aria-hidden="true">🏷️</span><div><div class="montage-quick-item-title" data-i18n="montage_quick_branding_title">Logo &amp; SRT</div><div class="montage-quick-item-sub" data-i18n="montage_quick_branding_sub">Optional watermark and subtitle file</div></div></div>
+                <div class="montage-quick-item"><span class="montage-quick-icon" aria-hidden="true">🎬</span><div><div class="montage-quick-item-title" data-i18n="montage_quick_bumpers_title">Intro &amp; outro</div><div class="montage-quick-item-sub" data-i18n="montage_quick_bumpers_sub">Adds opening and closing clips</div></div></div>
+                <div class="montage-quick-item"><span class="montage-quick-icon" aria-hidden="true">🧩</span><div><div class="montage-quick-item-title" data-i18n="montage_quick_capcut_title">CapCut draft</div><div class="montage-quick-item-sub" data-i18n="montage_quick_capcut_sub">Script + footage to an editable draft</div></div></div>
+              </div>
+              <button type="button" class="montage-quick-advanced" id="btn-montage-open-advanced" aria-controls="montage-advanced-wrap"><span data-i18n="montage_quick_advanced">Open Advanced settings</span><span aria-hidden="true">▸</span></button>
+            </div>
             <div id="montage-advanced-wrap" style="display:none;">
             <!-- CARD 0: AI DIRECTOR & STORYLINE SEQUENCING -->
             <div class="card" id="card-montage-director" style="border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(15, 23, 42, 0.5);">

@@ -8976,15 +8976,20 @@ function bindAutoMontageEvents() {
   // pipeline (montage_worker.py) and all defaults are untouched.
   const btnAdv = document.getElementById('btn-montage-toggle-advanced');
   const advWrap = document.getElementById('montage-advanced-wrap');
+  const quickPanel = document.getElementById('montage-quick-panel');
+  const btnOpenAdv = document.getElementById('btn-montage-open-advanced');
+  const advArrow = document.getElementById('montage-advanced-arrow');
   const setMontageAdvancedOpen = (open) => {
     montageState.advancedOpen = !!open;
     if (advWrap) advWrap.style.display = open ? 'block' : 'none';
-    if (btnAdv) {
-      btnAdv.setAttribute('aria-expanded', open ? 'true' : 'false');
-      btnAdv.textContent = open ? '⚙️ Nâng cao ▾' : '⚙️ Nâng cao ▸';
-    }
+    // 08/12/2026 (1.0.9.1): the closed-state summary fills the left column;
+    // opening Advanced swaps it for the unchanged full option cards.
+    if (quickPanel) quickPanel.style.display = open ? 'none' : 'flex';
+    if (btnAdv) btnAdv.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (advArrow) advArrow.textContent = open ? '▾' : '▸';
   };
   if (btnAdv) btnAdv.addEventListener('click', () => setMontageAdvancedOpen(!montageState.advancedOpen));
+  if (btnOpenAdv) btnOpenAdv.addEventListener('click', () => setMontageAdvancedOpen(true));
   window.setMontageAdvancedOpen = setMontageAdvancedOpen;
   setMontageAdvancedOpen(false);
 

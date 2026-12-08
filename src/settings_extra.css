@@ -2686,13 +2686,116 @@ body.light-theme #settings-floating-toast {
   display: grid;
   grid-template-columns: 1.15fr 0.85fr;
   gap: 16px;
-  align-items: start;
+  /* 08/12/2026 (1.0.9.1): stretch so the closed-state summary can fill the
+     left column to the preview height instead of leaving it blank. */
+  align-items: stretch;
 }
 
 .montage-col-settings {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
+}
+
+#view-automontage .btn-outline {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+#view-automontage .btn-outline:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.montage-quick-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 0;
+  padding: 16px 18px !important;
+  box-sizing: border-box;
+}
+
+.montage-quick-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.montage-quick-badge {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(52, 199, 89, 0.16);
+  border: 1px solid rgba(52, 199, 89, 0.38);
+  color: #6ee7a0;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.montage-quick-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.montage-quick-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 13px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-sizing: border-box;
+}
+
+.montage-quick-icon {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: rgba(0, 113, 227, 0.16);
+  font-size: 15px;
+}
+
+.montage-quick-item-title {
+  font-size: 12.3px;
+  font-weight: 700;
+  color: #f4f6fb;
+  line-height: 1.25;
+}
+
+.montage-quick-item-sub {
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.38;
+  color: rgba(235, 238, 248, 0.62);
+}
+
+.montage-quick-advanced {
+  width: 100%;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f4f6fb;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.montage-quick-advanced:hover {
+  background: rgba(255, 255, 255, 0.12);
 }
 
 .montage-col-preview {
@@ -3221,6 +3324,9 @@ body.light-theme #settings-floating-toast {
   }
   .montage-col-preview {
     position: static;
+  }
+  .montage-quick-grid {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -4320,6 +4426,45 @@ body.light-theme .montage-cap-chip.active {
   color: #0071e3 !important;
   font-weight: 600 !important;
   box-shadow: none !important;
+}
+
+body.light-theme #view-automontage .btn-outline {
+  background: #ffffff;
+  color: #1d1d1f !important;
+  border-color: #d1d1d6 !important;
+}
+
+body.light-theme #view-automontage .btn-outline:hover {
+  background: #f5f5f7;
+}
+
+body.light-theme .montage-quick-item {
+  background: #f5f5f7;
+  border-color: #e5e5ea;
+}
+
+body.light-theme .montage-quick-item-title {
+  color: #1d1d1f;
+}
+
+body.light-theme .montage-quick-item-sub {
+  color: #6e6e73;
+}
+
+body.light-theme .montage-quick-badge {
+  background: #e7f8ec;
+  border-color: #a7e8bb;
+  color: #137333;
+}
+
+body.light-theme .montage-quick-advanced {
+  background: #ffffff;
+  border-color: #d1d1d6;
+  color: #1d1d1f;
+}
+
+body.light-theme .montage-quick-advanced:hover {
+  background: #f5f5f7;
 }
 
 /* 8. Voice Studio (#view-voicestudio) */

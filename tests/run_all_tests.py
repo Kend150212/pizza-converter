@@ -90,6 +90,8 @@ from test_10819 import (
     TestExistingSubtitleCandidates, TestLoadExistingSubtitles,
     TestExistingSubtitleWiring,
 )
+# 08/12/2026 - 1.0.9.1: Smart Cut English labels + closed-state Quick build panel.
+from test_1091 import TestSmartCut1091
 
 def run_suite(tiers=None, verbose=False, json_output=False):
     suite = unittest.TestSuite()
@@ -123,7 +125,7 @@ def run_suite(tiers=None, verbose=False, json_output=False):
                 TestLazyAudiogramLoader, TestLiveDemoFillsPanel, TestRadialBadgeScale,
                 TestEmbeddedScriptUndefinedNames, TestRenderSpeedEncoderWiring,
                 TestExistingSubtitleCandidates, TestLoadExistingSubtitles,
-                TestExistingSubtitleWiring):
+                TestExistingSubtitleWiring, TestSmartCut1091):
         tier5_suite.addTests(loader.loadTestsFromTestCase(_tc))
 
     tier_map = {

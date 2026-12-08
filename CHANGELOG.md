@@ -2,6 +2,14 @@
 
 All notable changes to Pizza Converter. Format: date, what changed, why (short).
 
+## [1.0.9.1] - 2026-12-08
+
+### Fixed
+- **Smart Cut Studio hero labels are short English through i18n, and the closed Advanced state no longer leaves the left column blank (Ken report 08/12/2026).** The 1.0.8.14 one-click simplification hardcoded Vietnamese labels ("Chọn video → Dựng ngay", "Khung hình:", "Nâng cao") in `settings.html`/`settings.js`; they now use `data-i18n` keys with short English defaults ("Pick video → Build", "Frame:", "Advanced") and translations in all 9 locale files. The same simplification hid all option cards behind Advanced while keeping the two-column layout, so the left column rendered 541px wide and 0px tall beside Live Preview. A closed-state Quick build summary now fills that column (AI Director, smart pacing, captions, logo/SRT, intro/outro, CapCut draft) and swaps with the unchanged Advanced cards when opened. No montage engine, defaults, or Advanced controls were removed. Sideload-only fix for Ken to test; the Microsoft Store 1.0.9.0 submission in certification was not touched.
+
+### Tests
+- New `tests/test_1091.py` (8 tests): no hardcoded Vietnamese hero labels, short English i18n labels, all 19 new keys present in all 9 locales, Quick build panel/CSS/toggle wiring, and all 56 Advanced ids / 47 controls still present. Updated the 1.0.8.14 hero assertion to the i18n label and added the new class to Tier 5. Full suite: Python 370/370 PASS, Rust `pizza-converter` package 97/97 PASS (`cargo test --release -p pizza-converter`).
+
 ## [1.0.9.0] - 2026-12-08
 
 ### Changed

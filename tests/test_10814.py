@@ -207,7 +207,9 @@ class TestAudiogramCanvasRenders(unittest.TestCase):
 class TestSmartCutOneClick(unittest.TestCase):
     def test_hero_is_one_click_only(self):
         html = read(os.path.join(SRC, "settings.html"))
-        self.assertIn("Chọn video → Dựng ngay", html)
+        # 08/12/2026 (1.0.9.1): short English label via i18n, not hardcoded VI.
+        self.assertIn('<span data-i18n="montage_quick_build">Pick video → Build</span>', html)
+        self.assertNotIn("Chọn video → Dựng ngay", html)
         self.assertNotIn("Select Videos &amp; Build Montage", html)
         seg = html[html.index('id="montage-aspect-segmented-hero"'):]
         seg = seg[:seg.index("</div>", seg.index("1:1 Square"))]
