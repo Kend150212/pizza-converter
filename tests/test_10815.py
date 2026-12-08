@@ -220,9 +220,9 @@ class TestRenderSpeedWiring(unittest.TestCase):
         self.assertEqual(cloud.count('"render_speed": cfg.render_speed'), 2,
                          "both payload branches must carry render_speed")
 
-    def test_rust_scripts_read_render_speed_four_times(self):
+    def test_rust_scripts_read_render_speed_in_all_five_scripts(self):
         rs = read(os.path.join(RS, "ai_studio.rs"))
-        self.assertEqual(rs.count('RENDER_SPEED = str(AI_CFG.get("render_speed")'), 4)
+        self.assertEqual(rs.count('RENDER_SPEED = str(AI_CFG.get("render_speed")'), 5)
         self.assertGreaterEqual(rs.count('if RENDER_SPEED == "fast"'), 4)
         self.assertIn('"p1"', rs)
         self.assertIn("cuda_overlay_available", rs)

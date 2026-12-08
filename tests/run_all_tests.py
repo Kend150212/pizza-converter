@@ -81,6 +81,10 @@ from test_10816 import (
 from test_10817 import (
     TestLazyAudiogramLoader, TestLiveDemoFillsPanel, TestRadialBadgeScale,
 )
+# 08/12/2026 - 1.0.8.18: embedded-script undefined names + render-speed wiring.
+from test_10818 import (
+    TestEmbeddedScriptUndefinedNames, TestRenderSpeedEncoderWiring,
+)
 
 def run_suite(tiers=None, verbose=False, json_output=False):
     suite = unittest.TestSuite()
@@ -111,7 +115,8 @@ def run_suite(tiers=None, verbose=False, json_output=False):
                 TestDetectBestH264Encoder, TestDetectCudaOverlay, TestBuildCudaBurnCmd,
                 TestRenderSpeedWiring, TestAudiogramFourteenWiring, TestAudiogramAIRenders,
                 TestAudiogramPhotoCommand, TestAudiogramPhotoPicker, TestAudiogramPhotoFallback,
-                TestLazyAudiogramLoader, TestLiveDemoFillsPanel, TestRadialBadgeScale):
+                TestLazyAudiogramLoader, TestLiveDemoFillsPanel, TestRadialBadgeScale,
+                TestEmbeddedScriptUndefinedNames, TestRenderSpeedEncoderWiring):
         tier5_suite.addTests(loader.loadTestsFromTestCase(_tc))
 
     tier_map = {

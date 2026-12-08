@@ -2,6 +2,15 @@
 
 All notable changes to Pizza Converter. Format: date, what changed, why (short).
 
+## [1.0.8.18] - 2026-12-08
+
+### Fixed
+- **AI Video Review no longer crashes with `NameError: name 'RENDER_SPEED' is not defined`.** The review embedded Python script used `RENDER_SPEED` when choosing NVENC/AMF encoder flags but never defined it in that script (the other AI Studio scripts each define their own copy). It now reads `render_speed` from `AI_CFG` immediately after the stdin payload is loaded, with the same Balanced default as the other paths.
+- **Render-speed audit completed across AI Studio (Ken order 08/12/2026: check the other standards too).** All 35 embedded Python scripts in `ai_studio.rs`, `convert_cmd.rs`, `cloud_drop.rs`, `voice_studio.rs` and their included workers were checked for undefined names and `AI_CFG`/`RENDER_SPEED` wiring. The review script was the only undefined-name failure. Smart Cut / Auto Montage was also ignoring the render-speed setting: `montage_worker.py` now resolves `render_speed` from the stdin AI payload (with the montage job payload as fallback) before probing the encoder, caches encoder flags per speed, and uses NVENC `p1` + no B-frames or AMF `quality=speed` in Fast mode versus NVENC `p4` or AMF `quality=balanced` in Balanced mode. Dubbing and Audiogram AMF encoding likewise now honour Balanced instead of always using `quality=speed`. Quality targets are unchanged.
+
+### Tests
+- New `tests/test_10818.py` (Tier 5, 7 tests): every embedded Python script compiles with no undefined names under an AST scope check, every script that uses `RENDER_SPEED` defines it in the same script, `AI_CFG` is defined and every directly-read key exists in the worker payload, AMF/NVENC flags follow Balanced/Fast, and Smart Cut/montage carries and reads `render_speed` before encoder probing with correct Balanced/Fast/garbage encoder flags. The new tests failed before the fix (5 failures + 1 error) and pass after it. Full suite: Python 349/349, Rust `pizza-converter` package 97/97 (`cargo test --release -p pizza-converter`). The separate `convertx-engine` crate was not touched; its 8 pre-existing Free/Pro gating test failures remain a separate decision.
+
 ## [1.0.8.17] - 2026-12-07
 
 ### Fixed

@@ -93,17 +93,27 @@ def run_cmd(cmd, cwd=None):
     )
 
 
-_BEST_ENCODER_CACHE = None
+_BEST_ENCODER_CACHE = {}
 
-def detect_best_h264_encoder(ffmpeg_bin):
-    """Auto-probe GPU hardware H.264 encoders with actual 1-frame test."""
-    global _BEST_ENCODER_CACHE
-    if _BEST_ENCODER_CACHE is not None:
-        return _BEST_ENCODER_CACHE
+def detect_best_h264_encoder(ffmpeg_bin, render_speed="balanced"):
+    """Auto-probe GPU H.264 encoders with an actual 1-frame test.
+
+    08/12/2026 (1.0.8.18): Smart Cut/montage now honors the app render-speed
+    setting like the other AI Studio paths.  Fast uses NVENC p1/no B-frames
+    or AMF quality=speed; Balanced uses NVENC p4 or AMF quality=balanced.
+    Quality targets (CQ/QP/CRF) are unchanged.
+    """
+    render_speed = str(render_speed or "balanced").strip().lower()
+    if render_speed not in ("balanced", "fast"):
+        render_speed = "balanced"
+    cache_key = (ffmpeg_bin, render_speed)
+    if cache_key in _BEST_ENCODER_CACHE:
+        return _BEST_ENCODER_CACHE[cache_key]
+    fast = (render_speed == "fast")
 
     candidates = [
-        ("h264_nvenc", ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "20", "-pix_fmt", "yuv420p"]),
-        ("h264_amf", ["-c:v", "h264_amf", "-quality", "speed", "-rc", "cqp", "-qp_i", "20", "-qp_p", "20", "-pix_fmt", "yuv420p"]),
+        ("h264_nvenc", ["-c:v", "h264_nvenc", "-preset", "p1", "-bf", "0", "-cq", "20", "-pix_fmt", "yuv420p"] if fast else ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "20", "-pix_fmt", "yuv420p"]),
+        ("h264_amf", ["-c:v", "h264_amf", "-quality", "speed", "-rc", "cqp", "-qp_i", "20", "-qp_p", "20", "-pix_fmt", "yuv420p"] if fast else ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp", "-qp_i", "20", "-qp_p", "20", "-pix_fmt", "yuv420p"]),
         ("h264_qsv", ["-c:v", "h264_qsv", "-global_quality", "20", "-pix_fmt", "yuv420p"]),
         ("h264_videotoolbox", ["-c:v", "h264_videotoolbox", "-b:v", "6M", "-pix_fmt", "yuv420p"]),
     ]
@@ -117,12 +127,12 @@ def detect_best_h264_encoder(ffmpeg_bin):
                 creationflags=CREATE_NO_WINDOW, timeout=4, check=False
             )
             if r.returncode == 0:
-                _BEST_ENCODER_CACHE = (name, flags)
-                return _BEST_ENCODER_CACHE
+                _BEST_ENCODER_CACHE[cache_key] = (name, flags)
+                return _BEST_ENCODER_CACHE[cache_key]
         except Exception:
             pass
-    _BEST_ENCODER_CACHE = ("libx264", ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"])
-    return _BEST_ENCODER_CACHE
+    _BEST_ENCODER_CACHE[cache_key] = ("libx264", ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"])
+    return _BEST_ENCODER_CACHE[cache_key]
 
 
 def get_video_info(ffmpeg_bin, path):
@@ -1060,14 +1070,8 @@ def main():
     tmp_dir = tempfile.mkdtemp(prefix="pizza_montage_work_")
 
     try:
-        enc_name, enc_flags = detect_best_h264_encoder(ffmpeg_bin)
-        emit_prog(3, f"Hardware acceleration initialized ({enc_name.upper()})...")
-
-        # Step 0: AI Story Director Sequencing (Unified OS Vault via Stdin -> Job Config -> Legacy Fallback)
-        director_mode = job.get("director_mode") or "smart_story"
-        story_arc = job.get("story_arc") or "viral_reel"
-        discovered_script = job.get("discovered_script") or ""
-
+        # Resolve the AI payload before encoder probing so render_speed is
+        # known when flags are chosen (08/12/2026, 1.0.8.18).
         ai_cfg = read_stdin_payload()
         if not is_cloud_ai_usable(ai_cfg) and isinstance(job.get("cloud_ai"), dict):
             ai_cfg = job["cloud_ai"]
@@ -1076,6 +1080,19 @@ def main():
             legacy_key = (job.get("ai_api_key") or "").strip()
             if legacy_prov and legacy_key:
                 ai_cfg = {"enabled": True, "provider": legacy_prov, "api_key": legacy_key, "model": ""}
+        render_speed = str(
+            ((ai_cfg or {}).get("render_speed") or job.get("render_speed") or "balanced")
+        ).strip().lower()
+        if render_speed not in ("balanced", "fast"):
+            render_speed = "balanced"
+
+        enc_name, enc_flags = detect_best_h264_encoder(ffmpeg_bin, render_speed)
+        emit_prog(3, f"Hardware acceleration initialized ({enc_name.upper()})...")
+
+        # Step 0: AI Story Director Sequencing (Unified OS Vault via Stdin -> Job Config -> Legacy Fallback)
+        director_mode = job.get("director_mode") or "smart_story"
+        story_arc = job.get("story_arc") or "viral_reel"
+        discovered_script = job.get("discovered_script") or ""
 
         inputs = sequence_clips_with_ai_director(
             inputs, director_mode, story_arc, ai_cfg, discovered_script, ffmpeg_bin, tmp_dir=tmp_dir

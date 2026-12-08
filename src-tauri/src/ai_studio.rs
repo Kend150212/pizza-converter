@@ -1112,6 +1112,9 @@ pub fn run_auto_montage_task(
         "story_arc": cfg.montage_story_arc,
         "discovered_script": discovered_script,
         "tier": cfg.ai_tier,
+        // 08/12/2026 (1.0.8.18): fallback if stdin AI payload is unusable;
+        // Smart Cut/montage previously ignored the render-speed setting.
+        "render_speed": cfg.render_speed,
     });
 
     std::fs::write(job_guard.path(), serde_json::to_string_pretty(&job_payload).unwrap_or_default())
@@ -3359,7 +3362,7 @@ try:
         enc_label = "LIBX264"
         for ename, eflags in [
             ("NVENC", ["-c:v", "h264_nvenc", "-preset", "p1", "-bf", "0", "-cq", "21", "-pix_fmt", "yuv420p"] if RENDER_SPEED == "fast" else ["-c:v", "h264_nvenc", "-preset", "p2", "-cq", "21", "-pix_fmt", "yuv420p"]),
-            ("AMF", ["-c:v", "h264_amf", "-quality", "speed", "-rc", "cqp", "-qp_i", "21", "-qp_p", "21", "-pix_fmt", "yuv420p"]),
+            ("AMF", ["-c:v", "h264_amf", "-quality", "speed", "-rc", "cqp", "-qp_i", "21", "-qp_p", "21", "-pix_fmt", "yuv420p"] if RENDER_SPEED == "fast" else ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp", "-qp_i", "21", "-qp_p", "21", "-pix_fmt", "yuv420p"]),
             ("QSV", ["-c:v", "h264_qsv", "-global_quality", "21", "-pix_fmt", "yuv420p"]),
             ("VIDEOTOOLBOX", ["-c:v", "h264_videotoolbox", "-b:v", "6M", "-pix_fmt", "yuv420p"]),
         ]:
@@ -4841,7 +4844,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     enc_label = "LIBX264"
     for ename, eflags in [
         ("NVENC", ["-c:v", "h264_nvenc", "-preset", "p1", "-bf", "0", "-cq", "23", "-pix_fmt", "yuv420p"] if RENDER_SPEED == "fast" else ["-c:v", "h264_nvenc", "-preset", "p2", "-cq", "23", "-pix_fmt", "yuv420p"]),
-        ("AMF", ["-c:v", "h264_amf", "-quality", "speed", "-rc", "cqp", "-qp_i", "23", "-qp_p", "23", "-pix_fmt", "yuv420p"]),
+        ("AMF", ["-c:v", "h264_amf", "-quality", "speed", "-rc", "cqp", "-qp_i", "23", "-qp_p", "23", "-pix_fmt", "yuv420p"] if RENDER_SPEED == "fast" else ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp", "-qp_i", "23", "-qp_p", "23", "-pix_fmt", "yuv420p"]),
         ("QSV", ["-c:v", "h264_qsv", "-global_quality", "23", "-pix_fmt", "yuv420p"]),
         ("VIDEOTOOLBOX", ["-c:v", "h264_videotoolbox", "-b:v", "6M", "-pix_fmt", "yuv420p"]),
     ]:
@@ -5047,6 +5050,7 @@ import tts_provider
 cloud_ai_bridge.configure_utf8_stdio()
 cloud_ai_bridge.install_pyav19_compat_shim()
 AI_CFG = cloud_ai_bridge.read_stdin_payload()
+RENDER_SPEED = str(AI_CFG.get("render_speed") or "balanced").strip().lower()  # 08/12/2026 (1.0.8.18): define in review script; missing definition caused NameError
 
 try:
     import cv2
