@@ -1175,9 +1175,12 @@ body {
 .slice-ai-badge {
   display: inline-block;
   margin-top: 2px;
-  padding: 1px 6.5px;
+  /* 07/12/2026 - 1.0.8.17 (Viec 2): --slice-badge-scale is set by radial.js
+     buildOuter() from the ring's real slice count (1 = roomy ring, <1 when
+     crowded, e.g. ~0.72 for 14 slices); font + padding shrink together. */
+  padding: calc(1px * var(--slice-badge-scale, 1)) calc(6.5px * var(--slice-badge-scale, 1));
   border-radius: 999px;
-  font-size: 8.5px;
+  font-size: calc(8.5px * var(--slice-badge-scale, 1));
   font-weight: 900;
   letter-spacing: 0.04em;
   line-height: 1.3;

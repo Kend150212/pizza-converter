@@ -76,6 +76,11 @@ from test_10815 import (
 from test_10816 import (
     TestAudiogramPhotoCommand, TestAudiogramPhotoPicker, TestAudiogramPhotoFallback,
 )
+# 07/12/2026 - 1.0.8.17: lazy photo loader + LIVE DEMO fills panel + AI pill
+# auto-shrinks with slice count (Ken orders 22:21 + 22:30 ET).
+from test_10817 import (
+    TestLazyAudiogramLoader, TestLiveDemoFillsPanel, TestRadialBadgeScale,
+)
 
 def run_suite(tiers=None, verbose=False, json_output=False):
     suite = unittest.TestSuite()
@@ -105,7 +110,8 @@ def run_suite(tiers=None, verbose=False, json_output=False):
                 TestAudiogramCanvasRenders, TestSmartCutOneClick,
                 TestDetectBestH264Encoder, TestDetectCudaOverlay, TestBuildCudaBurnCmd,
                 TestRenderSpeedWiring, TestAudiogramFourteenWiring, TestAudiogramAIRenders,
-                TestAudiogramPhotoCommand, TestAudiogramPhotoPicker, TestAudiogramPhotoFallback):
+                TestAudiogramPhotoCommand, TestAudiogramPhotoPicker, TestAudiogramPhotoFallback,
+                TestLazyAudiogramLoader, TestLiveDemoFillsPanel, TestRadialBadgeScale):
         tier5_suite.addTests(loader.loadTestsFromTestCase(_tc))
 
     tier_map = {

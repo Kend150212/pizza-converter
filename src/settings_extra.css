@@ -718,6 +718,9 @@ main {
   border: 1px solid rgba(255, 255, 255, .16);
   border-radius: 12px;
   padding: 9px;
+  /* 07/12/2026 - 1.0.8.17 (Viec 1): clip the template-art backdrop (set
+     inline by updateAudiogramLiveDemo) inside the rounded panel. */
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -759,7 +762,9 @@ main {
 .ag-live-canvas.aspect-16-9 {
   width: 208px;
   height: 124px;
-  margin: 36px 0;
+  /* 07/12/2026 - 1.0.8.17 (Viec 1): the 36px top/bottom margins were dead
+     grey bands by design; fitAudiogramLiveCanvas() now sizes + centers
+     the canvas in JS (margin 0), so the margin is gone for good. */
 }
 
 .ag-live-top {

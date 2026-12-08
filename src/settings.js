@@ -139,6 +139,17 @@ document.querySelectorAll('.nav-item').forEach(btn => {
     const viewId = btn.dataset.view;
     const targetView = document.getElementById('view-' + viewId);
     if (targetView) targetView.classList.remove('hidden');
+    // 07/12/2026 - 1.0.8.17 (Viec 0, fallout of 1.0.8.16 unclickable app):
+    // load the AI photos ONLY when the user opens the Audiogram view.
+    // 1.0.8.16 fired 5 Tauri invokes at settings load / app startup (the
+    // Settings window opens on launch); the loader is async and no
+    // input-blocking path was found in that diff, but the startup burst
+    // is gone for good now - photos load on demand, once per session.
+    // The view is visible by now, so the demo re-fit below can measure it.
+    if (viewId === 'audiogram') {
+      loadAudiogramBgPhotos();
+      setTimeout(updateAudiogramLiveDemo, 30);
+    }
     const title = {
       guide: t('guide_title'),
       aiguide: t('nav_ai_guide') || 'AI Features Encyclopedia',
@@ -1949,8 +1960,12 @@ function applyAudiogramBgPhotos() {
   });
   updateAudiogramLiveDemo();
 }
+let agBgPhotosLoaded = false;
 async function loadAudiogramBgPhotos() {
-  if (typeof invoke !== 'function') return;
+  // 07/12/2026 - 1.0.8.17: LAZY + single-flight. Called only from the
+  // Audiogram nav handler above - never at settings load any more.
+  if (agBgPhotosLoaded || typeof invoke !== 'function') return;
+  agBgPhotosLoaded = true;
   for (const tpl of AG_PHOTO_TEMPLATES) {
     try {
       const url = await invoke('audiogram_template_bg_cmd', { tpl });
@@ -2018,6 +2033,61 @@ function updateAudiogramLiveDemo() {
   if (aspTag) aspTag.textContent = asp === '1:1' ? '1:1 SQUARE' : (asp === '9:16' ? '9:16 VERTICAL' : '16:9 WIDE');
   const footEl = document.getElementById('ag-demo-tpl-label');
   if (footEl) footEl.textContent = `Template: ${info.name} · ${asp} Animated Waveform`;
+  // 07/12/2026 - 1.0.8.17 (Viec 1): paint the panel behind the canvas with
+  // the selected template's art so leftover space is never a dead grey
+  // slab, then size the canvas to fill the panel (fit below).
+  const wrap = canvas.parentElement;
+  if (wrap && wrap.classList.contains('ag-live-stage-wrap')) {
+    if (demoPhoto) {
+      wrap.style.backgroundImage = 'linear-gradient(rgba(9,13,24,0.62), rgba(9,13,24,0.62)), url("' + demoPhoto + '")';
+      wrap.style.backgroundSize = 'cover';
+      wrap.style.backgroundPosition = 'center';
+    } else {
+      // Gradient template: reuse the canvas's own computed gradient under
+      // a dark veil so the panel reads as one continuous piece of art.
+      const g = window.getComputedStyle(canvas).backgroundImage;
+      if (g && g !== 'none') {
+        wrap.style.backgroundImage = 'linear-gradient(rgba(9,13,24,0.45), rgba(9,13,24,0.45)), ' + g;
+        wrap.style.backgroundSize = 'cover';
+        wrap.style.backgroundPosition = 'center';
+      } else {
+        wrap.style.backgroundImage = '';
+      }
+    }
+  }
+  fitAudiogramLiveCanvas();
+}
+
+// 07/12/2026 - 1.0.8.17 (Viec 1, Ken 22:30 ET 07/12/2026): the LIVE DEMO
+// canvas used to be a fixed 196x196 / 128x204 / 208x124 box inside a panel
+// as tall as the template grid, leaving ~200px of dead grey above + below
+// at 1:1 (Ken's screenshot 22:20 ET). Size it to the largest box of the
+// selected aspect ratio that fits the panel, measured live from the panel
+// (wrap client size minus head + foot). Called on every demo update and
+// on window resize. Pure layout math - the render pipeline is untouched.
+function fitAudiogramLiveCanvas() {
+  const canvas = document.getElementById('ag-live-canvas');
+  if (!canvas) return;
+  const wrap = canvas.parentElement;
+  if (!wrap || !wrap.classList.contains('ag-live-stage-wrap')) return;
+  const head = wrap.querySelector('.ag-live-stage-head');
+  const foot = wrap.querySelector('.ag-live-foot');
+  const padX = 18, padY = 18; // wrap padding: 9px each side
+  const availW = Math.max(0, wrap.clientWidth - padX);
+  const availH = Math.max(0, wrap.clientHeight - padY
+    - (head ? head.offsetHeight + 6 : 0)
+    - (foot ? foot.offsetHeight + 6 : 0));
+  if (availW <= 0 || availH <= 0) return; // view hidden - fit on open instead
+  const activeAspBtn = document.querySelector('#ag-aspect-segmented .seg-btn.active');
+  const asp = (activeAspBtn && activeAspBtn.dataset.aspect) || '1:1';
+  const ratio = asp === '9:16' ? 9 / 16 : (asp === '16:9' ? 16 / 9 : 1);
+  let w = Math.min(availW, availH * ratio);
+  let h = w / ratio;
+  if (h < 96) { h = Math.min(96, availH); w = h * ratio; } // keep title/wave legible
+  canvas.style.width = Math.round(w) + 'px';
+  canvas.style.height = Math.round(h) + 'px';
+  canvas.style.margin = '0';
+  canvas.style.flex = '0 0 auto';
 }
 
 document.querySelectorAll('#ag-template-grid .ag-tpl-card').forEach(c => c.addEventListener('click', () => setTimeout(updateAudiogramLiveDemo, 10)));
@@ -2026,8 +2096,18 @@ const inpTitleLive = document.getElementById('inp-ag-title');
 if (inpTitleLive) inpTitleLive.addEventListener('input', updateAudiogramLiveDemo);
 const tglAgCapLive = document.getElementById('tgl-ag-captions');
 if (tglAgCapLive) tglAgCapLive.addEventListener('click', () => setTimeout(updateAudiogramLiveDemo, 30));
+// 07/12/2026 - 1.0.8.17 (Viec 1): re-fit the LIVE DEMO canvas when the
+// Settings window is resized (debounced; the fit itself is pure layout).
+let agFitPending = false;
+window.addEventListener('resize', () => {
+  if (agFitPending) return;
+  agFitPending = true;
+  requestAnimationFrame(() => { agFitPending = false; fitAudiogramLiveCanvas(); });
+});
 setTimeout(updateAudiogramLiveDemo, 250);
-loadAudiogramBgPhotos();
+// 07/12/2026 - 1.0.8.17: NO eager photo load here any more (see Viec 0
+// above) - loadAudiogramBgPhotos() runs lazily when the Audiogram view
+// opens, once per session.
 
 
 // ---- Cloud Drop & 1-Click Share (Alt+G) settings & OAuth 2.0 ----

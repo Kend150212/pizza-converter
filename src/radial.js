@@ -691,9 +691,28 @@ function accentArcPath(r, a0, a1) {
   return `M${f2(x0)},${f2(y0)} A${r},${r} 0 ${large} 1 ${f2(x1)},${f2(y1)}`;
 }
 
+// 07/12/2026 - 1.0.8.17 (Viec 2, Ken 22:21 ET 07/12/2026): the
+// "AI · LLAMA" pill under each slice name overlaps its neighbours when a
+// ring is crowded (14 audiogram slices: slot chord ~60px < pill ~80px at
+// full size). Shrink the pill from the ring's REAL slice count + label
+// radius: the pill must fit inside its angular slot (chord between two
+// adjacent label centres = 2 * labelR * sin(pi / n)). No shrink while
+// the ring is roomy; never enlarge; floor 0.6 keeps the provider legible.
+// 14 slices at OUT_LABEL_R 134 -> chord ~59.6px -> scale ~0.69 (font
+// ~5.8px, pill ~55px, fits with ~5px clearance); 8 or fewer slices ->
+// scale 1 (unchanged).
+function sliceBadgeScale(n, labelR) {
+  if (!n || n <= 1 || !labelR) return 1;
+  const chord = 2 * labelR * Math.sin(Math.PI / n);
+  return Math.max(0.6, Math.min(1, (chord * 0.92) / 80));
+}
+
 function buildOuter() {
   labelsEl.innerHTML = '';
   renderedSlices = [];
+  // 07/12/2026 - 1.0.8.17: reset the AI-pill scale; each branch below sets
+  // it from its ring's real slice count (see sliceBadgeScale).
+  if (labelsEl) labelsEl.style.removeProperty('--slice-badge-scale');
   const ringInWrap = $('ring-in'), ringInHiWrap = $('ring-in-hi');
   const labels = [], accents = [];
   if (!activeGroup || !activeGroup.formats.length) {
@@ -720,6 +739,9 @@ function buildOuter() {
     setMask(inBase, []);
     setMask(inHi, []);
     const n = activeGroup.formats.length, step = 360 / n;
+    // 07/12/2026 - 1.0.8.17 (Viec 2): scale the AI pill to this ring's
+    // real slice count (14 audiogram slices -> ~0.72, roomy rings -> 1).
+    if (labelsEl) labelsEl.style.setProperty('--slice-badge-scale', sliceBadgeScale(n, OUT_LABEL_R));
     const outPaths = [];
     activeGroup.formats.forEach((fmt, i) => {
       const mid = i * step;
@@ -760,6 +782,9 @@ function buildOuter() {
     // 2) Outer Ring: AI & Smart Tools (spacious outer circumference)
     const nOut = outerList.length;
     const stepOut = nOut >= 4 ? (360 / nOut) : 76;
+    // 07/12/2026 - 1.0.8.17 (Viec 2): AI pills live on the outer ring -
+    // scale to the outer ring's real slice count (inner ring has none).
+    if (labelsEl) labelsEl.style.setProperty('--slice-badge-scale', sliceBadgeScale(nOut, DUAL_OUT_LABEL_R));
     const outPaths = [];
     outerList.forEach(({ fmt, fIdx }, k) => {
       const mid = nOut >= 4 ? (k * stepOut) : ((k - (nOut - 1) / 2) * stepOut);
