@@ -1,6 +1,13 @@
-﻿# Changelog
+# Changelog
 
 All notable changes to Pizza Converter. Format: date, what changed, why (short).
+
+## [1.0.9.0] - 2026-12-08
+
+### Changed
+- **Version bump 1.0.8 -> 1.0.9 for the Microsoft Store package 1.0.9.0 (Ken order 08/12/2026).** Feature code is unchanged from 1.0.8.19 (commit 088b1bb) already installed and tested on Ken's PC; this release consolidates the 1.0.8.x sideload changes since the Store's live 1.0.7.0 into one Store update. The Store package uses 1.0.9.0 instead of 1.0.8.19 so it cannot clash with the sideload build on Ken's PC. Package prepared and verified only - not submitted to Partner Center yet, pending Ken's approval.
+### Tests
+- Full suite after the version bump: Python 362/362 PASS, Rust `pizza-converter` package 97/97 PASS (`cargo test --release -p pizza-converter`). The separate `convertx-engine` crate was not touched; its 8 pre-existing Free/Pro gating test failures remain a separate decision.
 
 ## [1.0.8.19] - 2026-12-08
 
