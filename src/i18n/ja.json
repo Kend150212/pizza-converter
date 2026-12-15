@@ -460,5 +460,17 @@
   "montage_quick_bumpers_sub": "開始と終了のクリップを追加",
   "montage_quick_capcut_title": "CapCutドラフト",
   "montage_quick_capcut_sub": "台本＋素材を編集可能なドラフトへ",
-  "montage_quick_advanced": "詳細設定を開く"
+  "montage_quick_advanced": "詳細設定を開く",
+  "videodl_cookies_title": "ログイン Cookie",
+  "videodl_cookies_sub": "ログイン済みアカウントが必要な投稿用（例：制限付き Instagram リール）。オフ = 匿名でダウンロード。",
+  "videodl_cookies_mode_off": "オフ（匿名）",
+  "videodl_cookies_mode_browser": "ブラウザから取得",
+  "videodl_cookies_mode_file": "cookies.txt ファイルから取得",
+  "videodl_cookies_browser_label": "ブラウザ",
+  "videodl_cookies_browser_hint": "このブラウザでそのサイトにログインしている必要があります。Cookie の読み取りに失敗したら、ブラウザを完全に閉じてください。",
+  "videodl_cookies_file_label": "cookies.txt ファイル（Netscape 形式）",
+  "videodl_cookies_file_none": "ファイル未選択",
+  "videodl_cookies_file_browse": "ファイルを選択…",
+  "videodl_cookies_file_clear": "クリア",
+  "videodl_cookies_warning": "Cookie はあなたのログインセッションです。Pizza はファイルパスだけを保存し、共有することはありません。cookies.txt を誰にも送らないでください。"
 }

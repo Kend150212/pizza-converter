@@ -460,5 +460,17 @@
   "montage_quick_bumpers_sub": "Adiciona clipes de abertura e encerramento",
   "montage_quick_capcut_title": "Rascunho CapCut",
   "montage_quick_capcut_sub": "Roteiro + imagens em rascunho editável",
-  "montage_quick_advanced": "Abrir configurações avançadas"
+  "montage_quick_advanced": "Abrir configurações avançadas",
+  "videodl_cookies_title": "Cookies de login",
+  "videodl_cookies_sub": "Para publicações que exigem uma conta logada (ex.: reels restritos do Instagram). Desligado = baixar anonimamente.",
+  "videodl_cookies_mode_off": "Desligado (anônimo)",
+  "videodl_cookies_mode_browser": "Do meu navegador",
+  "videodl_cookies_mode_file": "De um arquivo cookies.txt",
+  "videodl_cookies_browser_label": "Navegador",
+  "videodl_cookies_browser_hint": "Você precisa estar logado no site neste navegador. Feche-o totalmente se a leitura de cookies falhar.",
+  "videodl_cookies_file_label": "Arquivo cookies.txt (formato Netscape)",
+  "videodl_cookies_file_none": "Nenhum arquivo selecionado",
+  "videodl_cookies_file_browse": "Escolher arquivo…",
+  "videodl_cookies_file_clear": "Limpar",
+  "videodl_cookies_warning": "Cookies são a sua sessão. O Pizza guarda só o caminho do arquivo e nunca os compartilha — não envie seu cookies.txt para ninguém."
 }

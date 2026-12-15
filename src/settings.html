@@ -2804,6 +2804,44 @@ main { flex:1; padding:8px 18px 18px 12px; overflow-y:auto; }
           </div>
         </div>
 
+        <!-- CARD 2c: LOGIN COOKIES (14/12/2026, 1.0.9.2) - audience/login-gated posts -->
+        <div class="card" id="videodl-cookies-card">
+          <div class="row" style="border-top:none;">
+            <div>
+              <div class="row-title" data-i18n="videodl_cookies_title">Login Cookies</div>
+              <div class="row-sub" data-i18n="videodl_cookies_sub">For posts that need a logged-in account (e.g. restricted Instagram reels). Off = download anonymously.</div>
+            </div>
+            <select id="sel-videodl-cookies-mode" class="ag-select" style="min-width:190px;">
+              <option value="off" data-i18n="videodl_cookies_mode_off">Off (anonymous)</option>
+              <option value="browser" data-i18n="videodl_cookies_mode_browser">From my browser</option>
+              <option value="file" data-i18n="videodl_cookies_mode_file">From cookies.txt file</option>
+            </select>
+          </div>
+          <div class="row hidden" id="row-videodl-cookies-browser">
+            <div>
+              <div class="row-title" data-i18n="videodl_cookies_browser_label">Browser</div>
+              <div class="row-sub" data-i18n="videodl_cookies_browser_hint">You must be logged in to the site in this browser. Close it fully if cookie reading fails.</div>
+            </div>
+            <select id="sel-videodl-cookies-browser" class="ag-select" style="min-width:190px;">
+              <option value="chrome">Chrome</option>
+              <option value="edge">Edge</option>
+              <option value="firefox">Firefox</option>
+              <option value="brave">Brave</option>
+            </select>
+          </div>
+          <div class="row hidden" id="row-videodl-cookies-file" style="flex-direction:column; align-items:stretch; gap:6px;">
+            <div class="row-title" data-i18n="videodl_cookies_file_label">cookies.txt file (Netscape format)</div>
+            <div class="output-row" style="padding-bottom:2px;">
+              <div id="videodl-cookies-file-display" class="path-field" data-i18n="videodl_cookies_file_none">No file selected</div>
+              <button class="btn-ghost" id="btn-browse-videodl-cookies" data-i18n="videodl_cookies_file_browse">Choose file…</button>
+              <button class="btn-ghost" id="btn-clear-videodl-cookies" data-i18n="videodl_cookies_file_clear">Clear</button>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-sub" style="color:#fbbf24;" data-i18n="videodl_cookies_warning">Cookies are your login session. Pizza only stores the file path and never shares them — do not send your cookies.txt to anyone.</div>
+          </div>
+        </div>
+
         <!-- CARD 2b: iQIYI EPISODE LIST (30/11/2026) — shown for iq.com album links -->
         <div class="card hidden" id="videodl-iqiyi-card">
           <div class="row">

@@ -2,6 +2,14 @@
 
 All notable changes to Pizza Converter. Format: date, what changed, why (short).
 
+## [1.0.9.2] - 2026-12-14
+
+### Added
+- **Video Downloader login cookies, both ways (Ken order 14/12/2026).** Audience/login-gated posts (the reported Instagram reel fails anonymously with "This content isn't available to everyone") can now borrow the user's own logged-in session: Settings > Video Downloader > Login Cookies offers Off (default, anonymous, unchanged behaviour), From my browser (Chrome/Edge/Firefox/Brave via yt-dlp `--cookies-from-browser`), or From cookies.txt file (Netscape format via `--cookies`; only the file path is stored in config, cookie values are never copied or logged, and the UI warns never to share the file). Cookie args are host-scoped to Instagram/Facebook/YouTube/TikTok/X so a locked Chrome cookie database cannot break downloads that need no login; iq.com stays cookie-free (free iQIYI episodes only). Applied on the main download path (Settings + Quick Download share it), channel/playlist downloads, and the transcript probe/audio fallback. Login-gated failures now keep yt-dlp's original error and add the next step for the mode in use (turn cookies on / log in in that browser / export a fresh cookies.txt); browser cookie-extraction failures say to close that browser completely or switch to cookies.txt. New labels translated in all 9 locales. Hidden `--pizza-diagnose-cookies` self-test flag runs the real cookies-args + yt-dlp simulate path. Sideload-only build for Ken to test on his PC; the live Store 1.0.9.0 was not touched.
+
+### Tests
+- New `tests/test_1092.py` (8 tests) + 6 Rust tests (cookies args per mode, host scoping, args placement before `--`, login/extraction hints, config roundtrip + pre-1.0.9.2 config defaults). Full suite: Python 378/378 PASS (was 370), Rust `pizza-converter` package 103/103 PASS (was 97, `cargo test --release -p pizza-converter`). E2E via `--pizza-diagnose-cookies` on the real binary: normal reel Off OK; locked reel Off reports VideoUnavailable with the turn-on-cookies tip; dummy cookies.txt is passed as `--cookies` and Instagram rejects the fake session (error surfaced, no crash); Chrome browser mode reports the locked cookie database with the close-Chrome tip. The separate `convertx-engine` crate was not touched; its 8 pre-existing Free/Pro gating test failures remain a separate decision.
+
 ## [1.0.9.1] - 2026-12-08
 
 ### Fixed

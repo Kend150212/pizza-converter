@@ -460,5 +460,17 @@
   "montage_quick_bumpers_sub": "Ajoute des clips d’ouverture et de fin",
   "montage_quick_capcut_title": "Brouillon CapCut",
   "montage_quick_capcut_sub": "Script + images en brouillon modifiable",
-  "montage_quick_advanced": "Ouvrir les réglages avancés"
+  "montage_quick_advanced": "Ouvrir les réglages avancés",
+  "videodl_cookies_title": "Cookies de connexion",
+  "videodl_cookies_sub": "Pour les publications qui exigent un compte connecté (ex. reels Instagram restreints). Désactivé = téléchargement anonyme.",
+  "videodl_cookies_mode_off": "Désactivé (anonyme)",
+  "videodl_cookies_mode_browser": "Depuis mon navigateur",
+  "videodl_cookies_mode_file": "Depuis un fichier cookies.txt",
+  "videodl_cookies_browser_label": "Navigateur",
+  "videodl_cookies_browser_hint": "Vous devez être connecté au site dans ce navigateur. Fermez-le complètement si la lecture des cookies échoue.",
+  "videodl_cookies_file_label": "Fichier cookies.txt (format Netscape)",
+  "videodl_cookies_file_none": "Aucun fichier sélectionné",
+  "videodl_cookies_file_browse": "Choisir un fichier…",
+  "videodl_cookies_file_clear": "Effacer",
+  "videodl_cookies_warning": "Les cookies sont votre session. Pizza ne conserve que le chemin du fichier et ne les partage jamais — n'envoyez votre cookies.txt à personne."
 }

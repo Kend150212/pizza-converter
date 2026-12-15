@@ -1218,6 +1218,203 @@ pub fn create_ytdlp_command_with_dirs(
 pub fn create_ytdlp_command(ytdlp_bin: &Path) -> std::process::Command {
     create_ytdlp_command_with_dirs(ytdlp_bin, &[])
 }
+// ---------------------------------------------------------------------------
+// Login cookies for yt-dlp (14/12/2026 — 1.0.9.2, Ken order)
+//
+// Some posts are audience/login-gated (e.g. a sensitive Instagram reel
+// fails anonymously with "This content isn't available to everyone").
+// The user can lend yt-dlp their own logged-in session two ways:
+//   mode "browser" -> --cookies-from-browser <chrome|edge|firefox|brave>
+//   mode "file"    -> --cookies <path to Netscape cookies.txt>
+//   mode "off"     -> nothing (default; behaviour identical to before)
+//
+// Scope guard: cookie args are ONLY added for hosts that commonly gate
+// content behind a login. A locked Chrome cookie database must never
+// break downloads from sites that need no login at all. iq.com is
+// deliberately excluded — Pizza downloads free iQIYI episodes only.
+// Cookie VALUES are never read, copied or logged by the app; only the
+// cookies.txt path is stored in config.
+// ---------------------------------------------------------------------------
+
+pub fn normalize_cookies_mode(mode: &str) -> String {
+    match mode.trim().to_ascii_lowercase().as_str() {
+        "browser" => "browser".to_string(),
+        "file" => "file".to_string(),
+        _ => "off".to_string(),
+    }
+}
+
+pub fn normalize_cookies_browser(browser: &str) -> String {
+    match browser.trim().to_ascii_lowercase().as_str() {
+        "edge" => "edge".to_string(),
+        "firefox" => "firefox".to_string(),
+        "brave" => "brave".to_string(),
+        _ => "chrome".to_string(),
+    }
+}
+
+/// Hosts where a logged-in session commonly decides whether yt-dlp can
+/// see the media at all. Pure helper — unit-testable.
+pub fn url_needs_login_cookies(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    [
+        "instagram.com",
+        "instagr.am",
+        "facebook.com",
+        "fb.watch",
+        "youtube.com",
+        "youtu.be",
+        "tiktok.com",
+        "twitter.com",
+        "x.com",
+    ]
+    .iter()
+    .any(|host| lower.contains(host))
+}
+
+/// Build the yt-dlp cookie args for one URL. Empty when mode is off, the
+/// host needs no login, or file mode has no file chosen yet.
+pub fn cookies_args_for_url(mode: &str, browser: &str, cookies_file: &str, url: &str) -> Vec<String> {
+    if !url_needs_login_cookies(url) {
+        return Vec::new();
+    }
+    match normalize_cookies_mode(mode).as_str() {
+        "browser" => vec![
+            "--cookies-from-browser".to_string(),
+            normalize_cookies_browser(browser),
+        ],
+        "file" => {
+            let path = cookies_file.trim();
+            if path.is_empty() {
+                Vec::new()
+            } else {
+                vec!["--cookies".to_string(), path.to_string()]
+            }
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// yt-dlp failed because the post needs a logged-in account that may see
+/// it (audience gate, private, age/sign-in wall). Pure helper.
+pub fn is_login_required_error(stderr_text: &str) -> bool {
+    let lower = stderr_text.to_lowercase();
+    lower.contains("isn't available to everyone")
+        || lower.contains("not available to everyone")
+        || lower.contains("login required")
+        || lower.contains("sign in to confirm")
+        || lower.contains("please log in")
+        || lower.contains("use --cookies")
+        || lower.contains("registered users")
+}
+
+/// yt-dlp could not extract cookies from the browser (Chrome/Edge lock
+/// their cookie database while running — yt-dlp issue 7271 — or the
+/// browser/profile does not exist). Pure helper.
+pub fn is_cookie_extraction_error(stderr_text: &str) -> bool {
+    let lower = stderr_text.to_lowercase();
+    lower.contains("could not copy")
+        && lower.contains("cookie")
+        || lower.contains("could not find") && lower.contains("cookies database")
+        || lower.contains("failed to decrypt") && lower.contains("cookie")
+        || lower.contains("unsupported browser")
+}
+
+/// Actionable next step appended to a yt-dlp failure, based on the
+/// cookies mode in use. None when no cookies advice applies. The
+/// original yt-dlp error is always kept — this only adds a hint.
+pub fn cookies_error_hint(stderr_text: &str, mode: &str, browser: &str) -> Option<String> {
+    let mode = normalize_cookies_mode(mode);
+    if is_cookie_extraction_error(stderr_text) {
+        let browser = normalize_cookies_browser(browser);
+        let name = match browser.as_str() {
+            "edge" => "Edge",
+            "firefox" => "Firefox",
+            "brave" => "Brave",
+            _ => "Chrome",
+        };
+        return Some(format!(
+            "Tip: {name} locks its cookie database while it is running. Close {name} completely and try again, or switch Video Downloader cookies to a cookies.txt file in Settings."
+        ));
+    }
+    if is_login_required_error(stderr_text) {
+        return Some(match mode.as_str() {
+            "off" => "Tip: this post needs a logged-in account. Turn on login cookies in Settings > Video Downloader (browser cookies or a cookies.txt file), then try again.".to_string(),
+            "browser" => "Tip: the browser account still cannot see this post, or it is not logged in there. Log in to the site in that browser first, or try a cookies.txt file in Settings > Video Downloader.".to_string(),
+            _ => "Tip: the cookies.txt session still cannot see this post, or it has expired. Export a fresh cookies.txt while logged in, then try again.".to_string(),
+        });
+    }
+    None
+}
+
+/// Headless cookies self-test for the `--pizza-diagnose-cookies` flag
+/// (14/12/2026 — 1.0.9.2). Runs the REAL cookies-args builder + yt-dlp
+/// simulate path, classifies the result with the cookies hint, and
+/// reports. The cookies file is reported by name only, never contents.
+pub fn diagnose_cookies_blocking(url: &str, mode: &str, browser: &str, cookies_file: &str) -> serde_json::Value {
+    let mode = normalize_cookies_mode(mode);
+    let browser = normalize_cookies_browser(browser);
+    let cookie_args = cookies_args_for_url(&mode, &browser, cookies_file, url);
+    // Report arg names + browser only; never echo a full cookies path.
+    let applied: Vec<String> = cookie_args
+        .iter()
+        .map(|a| {
+            if a.starts_with("--") || ["chrome", "edge", "firefox", "brave"].contains(&a.as_str()) {
+                a.clone()
+            } else {
+                Path::new(a)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "<cookies-file>".to_string())
+            }
+        })
+        .collect();
+    let mut report = serde_json::json!({
+        "ok": false,
+        "url": url,
+        "mode": mode,
+        "browser": browser,
+        "cookies_args_applied": applied,
+        "exit_code": null,
+        "error_category": null,
+        "error_message": null,
+        "stderr_tail": "",
+    });
+    let ytdlp_bin = match find_ytdlp() {
+        Some(p) => p,
+        None => {
+            report["error_message"] = serde_json::json!("yt-dlp not found");
+            return report;
+        }
+    };
+    let mut cmd = create_ytdlp_command(&ytdlp_bin);
+    cmd.args(["--no-warnings", "--no-playlist", "--simulate", "--socket-timeout", "30"]);
+    cmd.args(&cookie_args);
+    cmd.args(["--", url]);
+    cmd.stdout(std::process::Stdio::piped());
+    cmd.stderr(std::process::Stdio::piped());
+    match cmd.output() {
+        Ok(out) => {
+            let code = out.status.code().unwrap_or(-1);
+            let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+            let tail: String = stderr.chars().rev().take(600).collect::<String>().chars().rev().collect();
+            report["exit_code"] = serde_json::json!(code);
+            report["stderr_tail"] = serde_json::json!(tail.trim());
+            if out.status.success() {
+                report["ok"] = serde_json::json!(true);
+            } else {
+                let (cat, msg) = classify_yt_dlp_error_with_cookies(&stderr, code, &mode, &browser);
+                report["error_category"] = serde_json::json!(cat);
+                report["error_message"] = serde_json::json!(msg);
+            }
+        }
+        Err(e) => {
+            report["error_message"] = serde_json::json!(format!("failed to run yt-dlp: {e}"));
+        }
+    }
+    report
+}
+
 
 // ---------------------------------------------------------------------------
 // Environment Check & Tool Installation Commands
@@ -3005,6 +3202,7 @@ pub fn build_ytdlp_args_with_filename(
         ffmpeg_location,
         custom_filename,
         None,
+        &[],
     )
 }
 
@@ -3017,6 +3215,7 @@ pub fn build_ytdlp_args_full(
     ffmpeg_location: Option<&Path>,
     custom_filename: Option<&str>,
     aria2c_location: Option<&Path>,
+    cookies_args: &[String],
 ) -> Vec<String> {
     let mut args: Vec<String> = vec![
         "--no-warnings".to_string(),
@@ -3175,6 +3374,10 @@ pub fn build_ytdlp_args_full(
         args.push(leaf_tpl);
     }
 
+    // 14/12/2026 — 1.0.9.2: login cookies (browser or cookies.txt) for
+    // audience/login-gated posts; empty when mode is off or host-scoped out.
+    args.extend(cookies_args.iter().cloned());
+
     args.push("--".to_string());
     args.push(url.to_string());
     args
@@ -3215,11 +3418,26 @@ pub fn classify_yt_dlp_error(stderr_text: &str, return_code: i32) -> (String, St
         || (lower.contains("[facebook]") && lower.contains("cannot parse data"))
         || lower.contains("login required")
         || lower.contains("registered users")
+        // 14/12/2026 — 1.0.9.2: audience/sensitive-content gate (the IG
+        // reel Ken reported) and YouTube sign-in wall are login problems,
+        // not generic download failures. Keep yt-dlp's own words too.
+        || lower.contains("isn't available to everyone")
+        || lower.contains("sign in to confirm")
     {
-        (
-            "VideoUnavailable".to_string(),
-            "The video/reel is private, deleted, region-restricted, or requires account login.".to_string(),
-        )
+        let detail = stderr_text
+            .lines()
+            .map(str::trim)
+            .find(|l| l.to_lowercase().contains("error"))
+            .unwrap_or("")
+            .trim_start_matches("ERROR:")
+            .trim();
+        let base = "The video/reel is private, deleted, region-restricted, or requires account login.";
+        let msg = if detail.is_empty() {
+            base.to_string()
+        } else {
+            format!("{base} ({detail})")
+        };
+        ("VideoUnavailable".to_string(), msg)
     } else if lower.contains("unable to open for writing")
         || lower.contains("filename or extension is too long")
         || lower.contains("file name too long")
@@ -3279,6 +3497,21 @@ pub fn classify_yt_dlp_error(stderr_text: &str, return_code: i32) -> (String, St
             "DownloadFailed".to_string(),
             format!("Download exited with code {return_code}: {}", stderr_text.trim()),
         )
+    }
+}
+
+/// classify_yt_dlp_error + the cookies next-step hint for the mode in
+/// use (14/12/2026 — 1.0.9.2). Original error text is never swallowed.
+pub fn classify_yt_dlp_error_with_cookies(
+    stderr_text: &str,
+    return_code: i32,
+    mode: &str,
+    browser: &str,
+) -> (String, String) {
+    let (cat, msg) = classify_yt_dlp_error(stderr_text, return_code);
+    match cookies_error_hint(stderr_text, mode, browser) {
+        Some(hint) => (cat, format!("{msg} {hint}")),
+        None => (cat, msg),
     }
 }
 
@@ -4253,6 +4486,11 @@ async fn spawn_video_download_task(
         updated_at: current_iso_timestamp(),
     });
 
+    // 14/12/2026 — 1.0.9.2: login cookies per Settings (off by default).
+    let cookies_mode = normalize_cookies_mode(&cfg.video_dl_cookies_mode);
+    let cookies_browser = normalize_cookies_browser(&cfg.video_dl_cookies_browser);
+    let cookies_file = cfg.video_dl_cookies_file.clone();
+    let cookies_args = cookies_args_for_url(&cookies_mode, &cookies_browser, &cookies_file, &url);
     let cli_args = build_ytdlp_args_full(
         &url,
         &quality,
@@ -4262,6 +4500,7 @@ async fn spawn_video_download_task(
         ffmpeg_bin.as_deref(),
         custom_filename.as_deref(),
         aria2c_bin.as_deref(),
+        &cookies_args,
     );
 
     let app_clone = app.clone();
@@ -4271,6 +4510,9 @@ async fn spawn_video_download_task(
     let target_dir_buf = target_dir.clone();
     let stage_dir_buf = stage_dir.clone();
     let aria2c_dir_opt = aria2c_bin.as_ref().and_then(|p| p.parent().map(PathBuf::from));
+    let cookies_mode_thread = cookies_mode.clone();
+    let cookies_browser_thread = cookies_browser.clone();
+    let cookies_file_thread = cookies_file.clone();
 
     std::thread::spawn(move || {
         struct StageDirGuard {
@@ -4824,8 +5066,14 @@ async fn spawn_video_download_task(
                 "--no-playlist",
                 "--print",
                 "%(title).85B [%(id)s]",
-                &url_clone,
             ]);
+            probe_cmd.args(cookies_args_for_url(
+                &cookies_mode_thread,
+                &cookies_browser_thread,
+                &cookies_file_thread,
+                &url_clone,
+            ));
+            probe_cmd.args(["--", &url_clone]);
             let probed_stem = probe_cmd
                 .output()
                 .ok()
@@ -4865,8 +5113,14 @@ async fn spawn_video_download_task(
                 "--audio-format", "mp3",
                 "--audio-quality", "9",
                 "-o", &tmp_audio_tpl.to_string_lossy(),
-                &url_clone,
             ]);
+            audio_cmd.args(cookies_args_for_url(
+                &cookies_mode_thread,
+                &cookies_browser_thread,
+                &cookies_file_thread,
+                &url_clone,
+            ));
+            audio_cmd.args(["--", &url_clone]);
             let _ = audio_cmd.output();
 
             let mut downloaded_mp3 = tmp_dir.join(format!("{safe_stem}.mp3"));
@@ -4995,7 +5249,12 @@ async fn spawn_video_download_task(
             crate::task_queue::remove_task(&app_clone, &task_id_clone);
         } else {
             crate::task_queue::remove_task(&app_clone, &task_id_clone);
-            let (err_cat, err_msg) = classify_yt_dlp_error(&stderr_output, exit_code);
+            let (err_cat, err_msg) = classify_yt_dlp_error_with_cookies(
+                &stderr_output,
+                exit_code,
+                &cookies_mode_thread,
+                &cookies_browser_thread,
+            );
             let failed_item = DownloadHistoryItem {
                 id: task_id_clone.clone(),
                 title: final_title,
@@ -5919,5 +6178,104 @@ mod tests {
             Aria2cSetupMethod::InstalledWinget.as_str(),
             "installed-winget"
         );
+    }
+
+    // 14/12/2026 — 1.0.9.2: login cookies (browser + cookies.txt).
+    #[test]
+    fn test_cookies_args_three_modes() {
+        let ig = "https://www.instagram.com/c.p.villalta/reel/Dg0lKaARvw_/";
+        assert!(cookies_args_for_url("off", "chrome", "C:/x/cookies.txt", ig).is_empty());
+        assert!(cookies_args_for_url("", "chrome", "", ig).is_empty());
+        assert_eq!(
+            cookies_args_for_url("browser", "edge", "", ig),
+            vec!["--cookies-from-browser".to_string(), "edge".to_string()]
+        );
+        assert_eq!(
+            cookies_args_for_url("browser", "netscape", "", ig),
+            vec!["--cookies-from-browser".to_string(), "chrome".to_string()],
+            "unknown browser falls back to chrome, never an arbitrary flag"
+        );
+        assert_eq!(
+            cookies_args_for_url("file", "chrome", "C:/x/cookies.txt", ig),
+            vec!["--cookies".to_string(), "C:/x/cookies.txt".to_string()]
+        );
+        assert!(cookies_args_for_url("file", "chrome", "  ", ig).is_empty());
+    }
+
+    #[test]
+    fn test_cookies_args_host_scoped() {
+        // A locked Chrome DB must not break sites that need no login;
+        // iq.com stays cookie-free (free episodes only).
+        for url in [
+            "https://example.com/video.mp4",
+            "https://www.iq.com/play/abc123",
+            "https://vimeo.com/12345",
+        ] {
+            assert!(cookies_args_for_url("browser", "chrome", "", url).is_empty(), "{url}");
+            assert!(cookies_args_for_url("file", "chrome", "C:/x/cookies.txt", url).is_empty(), "{url}");
+        }
+        for url in [
+            "https://www.facebook.com/watch/?v=1",
+            "https://www.youtube.com/watch?v=abc",
+            "https://www.tiktok.com/@u/video/1",
+            "https://x.com/u/status/1",
+        ] {
+            assert_eq!(cookies_args_for_url("browser", "firefox", "", url).len(), 2, "{url}");
+        }
+    }
+
+    #[test]
+    fn test_cookies_args_in_download_args_before_url() {
+        let cookie_args = cookies_args_for_url(
+            "file",
+            "chrome",
+            "C:/x/cookies.txt",
+            "https://www.instagram.com/reel/abc/",
+        );
+        let args = build_ytdlp_args_full(
+            "https://www.instagram.com/reel/abc/",
+            "best",
+            "C:/Downloads",
+            None,
+            false,
+            None,
+            None,
+            None,
+            &cookie_args,
+        );
+        let pos = args.iter().position(|a| a == "--cookies").unwrap();
+        assert_eq!(args[pos + 1], "C:/x/cookies.txt");
+        assert_eq!(args[args.len() - 2], "--");
+        assert_eq!(args.last().unwrap(), "https://www.instagram.com/reel/abc/");
+        // Off mode: no cookie flags at all (old behaviour).
+        let plain = build_ytdlp_args("https://www.instagram.com/reel/abc/", "best", "C:/Downloads", None, false, None);
+        assert!(!plain.iter().any(|a| a.contains("cookies")));
+    }
+
+    #[test]
+    fn test_login_error_hint_by_mode() {
+        let err = "ERROR: [Instagram] Dg0lKaARvw_: This content isn't available to everyone: It can't be seen by certain audiences.";
+        assert!(is_login_required_error(err));
+        let (cat, msg) = classify_yt_dlp_error_with_cookies(err, 1, "off", "chrome");
+        assert_eq!(cat, "VideoUnavailable");
+        assert!(msg.contains("isn't available to everyone"), "original error kept: {msg}");
+        assert!(msg.contains("Turn on login cookies"), "{msg}");
+        let (_, msg_b) = classify_yt_dlp_error_with_cookies(err, 1, "browser", "chrome");
+        assert!(msg_b.contains("not logged in"), "{msg_b}");
+        let (_, msg_f) = classify_yt_dlp_error_with_cookies(err, 1, "file", "chrome");
+        assert!(msg_f.contains("expired"), "{msg_f}");
+        // Unrelated errors get no cookies advice.
+        assert!(cookies_error_hint("ERROR: Unsupported URL", "off", "chrome").is_none());
+    }
+
+    #[test]
+    fn test_cookie_extraction_error_hint() {
+        let err = "ERROR: Could not copy Chrome cookie database. See https://github.com/yt-dlp/yt-dlp/issues/7271";
+        assert!(is_cookie_extraction_error(err));
+        let hint = cookies_error_hint(err, "browser", "chrome").unwrap();
+        assert!(hint.contains("Close Chrome completely"), "{hint}");
+        assert!(hint.contains("cookies.txt"), "{hint}");
+        let hint_edge = cookies_error_hint(err, "browser", "edge").unwrap();
+        assert!(hint_edge.contains("Close Edge completely"), "{hint_edge}");
     }
 }

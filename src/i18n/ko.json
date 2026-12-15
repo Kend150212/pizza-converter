@@ -460,5 +460,17 @@
   "montage_quick_bumpers_sub": "시작과 종료 클립 추가",
   "montage_quick_capcut_title": "CapCut 초안",
   "montage_quick_capcut_sub": "대본 + 영상을 편집 가능한 초안으로",
-  "montage_quick_advanced": "고급 설정 열기"
+  "montage_quick_advanced": "고급 설정 열기",
+  "videodl_cookies_title": "로그인 쿠키",
+  "videodl_cookies_sub": "로그인한 계정이 필요한 게시물용입니다(예: 제한된 Instagram 릴). 끄기 = 익명으로 다운로드.",
+  "videodl_cookies_mode_off": "끄기(익명)",
+  "videodl_cookies_mode_browser": "내 브라우저에서 가져오기",
+  "videodl_cookies_mode_file": "cookies.txt 파일에서 가져오기",
+  "videodl_cookies_browser_label": "브라우저",
+  "videodl_cookies_browser_hint": "이 브라우저에서 해당 사이트에 로그인되어 있어야 합니다. 쿠키 읽기가 실패하면 브라우저를 완전히 닫으세요.",
+  "videodl_cookies_file_label": "cookies.txt 파일(Netscape 형식)",
+  "videodl_cookies_file_none": "선택된 파일 없음",
+  "videodl_cookies_file_browse": "파일 선택…",
+  "videodl_cookies_file_clear": "지우기",
+  "videodl_cookies_warning": "쿠키는 로그인 세션입니다. Pizza는 파일 경로만 저장하고 절대 공유하지 않습니다. cookies.txt를 누구에게도 보내지 마세요."
 }

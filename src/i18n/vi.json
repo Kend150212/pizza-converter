@@ -467,5 +467,17 @@
   "montage_quick_bumpers_sub": "Thêm clip mở đầu và kết thúc",
   "montage_quick_capcut_title": "Bản nháp CapCut",
   "montage_quick_capcut_sub": "Kịch bản + footage thành bản nháp chỉnh sửa được",
-  "montage_quick_advanced": "Mở cài đặt Nâng cao"
+  "montage_quick_advanced": "Mở cài đặt Nâng cao",
+  "videodl_cookies_title": "Cookies đăng nhập",
+  "videodl_cookies_sub": "Cho bài đăng cần tài khoản đã đăng nhập (vd reel Instagram bị khóa khán giả). Tắt = tải ẩn danh.",
+  "videodl_cookies_mode_off": "Tắt (ẩn danh)",
+  "videodl_cookies_mode_browser": "Từ trình duyệt của tôi",
+  "videodl_cookies_mode_file": "Từ file cookies.txt",
+  "videodl_cookies_browser_label": "Trình duyệt",
+  "videodl_cookies_browser_hint": "Anh phải đang đăng nhập trang đó trong trình duyệt này. Nếu đọc cookies lỗi, đóng hẳn trình duyệt rồi thử lại.",
+  "videodl_cookies_file_label": "File cookies.txt (định dạng Netscape)",
+  "videodl_cookies_file_none": "Chưa chọn file",
+  "videodl_cookies_file_browse": "Chọn file…",
+  "videodl_cookies_file_clear": "Xóa",
+  "videodl_cookies_warning": "Cookies là phiên đăng nhập của anh. Pizza chỉ lưu đường dẫn file và không bao giờ chia sẻ — đừng gửi cookies.txt cho bất kỳ ai."
 }

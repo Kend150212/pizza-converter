@@ -460,5 +460,17 @@
   "montage_quick_bumpers_sub": "添加开场和结尾片段",
   "montage_quick_capcut_title": "CapCut 草稿",
   "montage_quick_capcut_sub": "脚本 + 素材生成可编辑草稿",
-  "montage_quick_advanced": "打开高级设置"
+  "montage_quick_advanced": "打开高级设置",
+  "videodl_cookies_title": "登录 Cookies",
+  "videodl_cookies_sub": "用于需要登录账号才能看的内容（例如受限的 Instagram Reel）。关闭 = 匿名下载。",
+  "videodl_cookies_mode_off": "关闭（匿名）",
+  "videodl_cookies_mode_browser": "从我的浏览器读取",
+  "videodl_cookies_mode_file": "从 cookies.txt 文件读取",
+  "videodl_cookies_browser_label": "浏览器",
+  "videodl_cookies_browser_hint": "你必须已在这个浏览器里登录该网站。如果读取 cookies 失败，请完全关闭浏览器再试。",
+  "videodl_cookies_file_label": "cookies.txt 文件（Netscape 格式）",
+  "videodl_cookies_file_none": "未选择文件",
+  "videodl_cookies_file_browse": "选择文件…",
+  "videodl_cookies_file_clear": "清除",
+  "videodl_cookies_warning": "Cookies 就是你的登录会话。Pizza 只保存文件路径，绝不分享——不要把 cookies.txt 发给任何人。"
 }

@@ -376,6 +376,19 @@ pub struct AppConfig {
     /// Persisted destination folder for Video Downloader (empty = default Downloads/Pizza-Converter).
     #[serde(default)]
     pub video_dl_output_dir: String,
+    /// 14/12/2026 — 1.0.9.2 (Ken order): login cookies for yt-dlp so
+    /// audience/login-gated posts (e.g. sensitive Instagram reels) can
+    /// download. "off" (default, old behaviour) | "browser" | "file".
+    #[serde(default = "default_cookies_mode")]
+    pub video_dl_cookies_mode: String,
+    /// Browser yt-dlp reads cookies from in "browser" mode:
+    /// "chrome" | "edge" | "firefox" | "brave".
+    #[serde(default = "default_cookies_browser")]
+    pub video_dl_cookies_browser: String,
+    /// Path to a Netscape-format cookies.txt in "file" mode. Only the PATH
+    /// is stored here — cookie values are never copied into config or logs.
+    #[serde(default)]
+    pub video_dl_cookies_file: String,
     /// Whether the user has checked "Don't show this again" on the step-by-step interactive onboarding tour
     #[serde(default)]
     pub onboarding_dismissed: bool,
@@ -442,6 +455,14 @@ pub struct DesignTemplate {
 
 fn default_render_speed() -> String {
     "balanced".to_string()
+}
+
+fn default_cookies_mode() -> String {
+    "off".to_string()
+}
+
+fn default_cookies_browser() -> String {
+    "chrome".to_string()
 }
 
 fn default_true() -> bool {
@@ -823,6 +844,9 @@ impl Default for AppConfig {
             cloud_ai_providers_json: String::new(),
             cloud_ai_features_json: String::new(),
             video_dl_output_dir: String::new(),
+            video_dl_cookies_mode: default_cookies_mode(),
+            video_dl_cookies_browser: default_cookies_browser(),
+            video_dl_cookies_file: String::new(),
             onboarding_dismissed: false,
             vs_enabled: true,
             vs_override_global: true,
@@ -1072,6 +1096,38 @@ pub fn set_output_dir(app: tauri::AppHandle, dir: String) -> AppConfig {
 pub fn set_video_dl_output_dir(app: tauri::AppHandle, dir: String) -> AppConfig {
     let mut cfg = load(&app);
     cfg.video_dl_output_dir = dir.trim().to_string();
+    save(&app, &cfg);
+    cfg
+}
+
+/// 14/12/2026 — 1.0.9.2 (Ken order): save Video Downloader login-cookies
+/// settings. Mode/browser are allow-listed so a bad UI value can never turn
+/// into an arbitrary yt-dlp flag; the cookies file is stored as a path only.
+#[tauri::command]
+pub fn set_video_dl_cookies_config(
+    app: tauri::AppHandle,
+    mode: Option<String>,
+    browser: Option<String>,
+    cookies_file: Option<String>,
+) -> AppConfig {
+    let mut cfg = load(&app);
+    if let Some(v) = mode {
+        let v = v.trim().to_ascii_lowercase();
+        cfg.video_dl_cookies_mode = match v.as_str() {
+            "browser" | "file" => v,
+            _ => "off".to_string(),
+        };
+    }
+    if let Some(v) = browser {
+        let v = v.trim().to_ascii_lowercase();
+        cfg.video_dl_cookies_browser = match v.as_str() {
+            "chrome" | "edge" | "firefox" | "brave" => v,
+            _ => "chrome".to_string(),
+        };
+    }
+    if let Some(v) = cookies_file {
+        cfg.video_dl_cookies_file = v.trim().to_string();
+    }
     save(&app, &cfg);
     cfg
 }
@@ -1746,4 +1802,36 @@ pub fn set_montage_config(
     }
     save(&app, &cfg);
     cfg
+}
+
+#[cfg(test)]
+mod cookies_config_tests {
+    use super::*;
+
+    // 14/12/2026 — 1.0.9.2: cookies settings roundtrip + old config files
+    // (written before these fields existed) must load with mode Off.
+    #[test]
+    fn cookies_fields_roundtrip_and_default_off() {
+        let mut cfg = AppConfig::default();
+        assert_eq!(cfg.video_dl_cookies_mode, "off");
+        assert_eq!(cfg.video_dl_cookies_browser, "chrome");
+        assert_eq!(cfg.video_dl_cookies_file, "");
+        cfg.video_dl_cookies_mode = "file".to_string();
+        cfg.video_dl_cookies_browser = "brave".to_string();
+        cfg.video_dl_cookies_file = "C:/Users/x/cookies.txt".to_string();
+        let mut value = serde_json::to_value(&cfg).unwrap();
+        let back: AppConfig = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(back.video_dl_cookies_mode, "file");
+        assert_eq!(back.video_dl_cookies_browser, "brave");
+        assert_eq!(back.video_dl_cookies_file, "C:/Users/x/cookies.txt");
+        // Simulate a pre-1.0.9.2 config.json without the cookies keys.
+        let obj = value.as_object_mut().unwrap();
+        obj.remove("video_dl_cookies_mode");
+        obj.remove("video_dl_cookies_browser");
+        obj.remove("video_dl_cookies_file");
+        let old: AppConfig = serde_json::from_value(value).unwrap();
+        assert_eq!(old.video_dl_cookies_mode, "off");
+        assert_eq!(old.video_dl_cookies_browser, "chrome");
+        assert_eq!(old.video_dl_cookies_file, "");
+    }
 }

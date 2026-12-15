@@ -7748,8 +7748,8 @@ async function refreshVideoDlEnvStatus() {
   // Populate default output directory if needed
   try {
     const outDisplay = document.getElementById('videodl-output-dir-display');
+    const cfg = await invoke('get_config').catch(() => ({}));
     if (outDisplay) {
-      const cfg = await invoke('get_config').catch(() => ({}));
       if (cfg && cfg.video_dl_output_dir && String(cfg.video_dl_output_dir).trim()) {
         outDisplay.textContent = cfg.video_dl_output_dir;
       } else if (cfg && cfg.output_dir) {
@@ -7758,6 +7758,8 @@ async function refreshVideoDlEnvStatus() {
         outDisplay.textContent = env.default_output_dir;
       }
     }
+    // 14/12/2026 — 1.0.9.2: login cookies settings.
+    if (window.applyVideoDlCookiesConfig) window.applyVideoDlCookiesConfig(cfg || {});
   } catch {}
 }
 
@@ -8216,6 +8218,65 @@ function bindVideoDownloaderEvents() {
           console.warn('set_video_dl_output_dir error:', err);
         });
       }
+    });
+  }
+
+  // 14/12/2026 — 1.0.9.2: login cookies (browser / cookies.txt) for
+  // audience/login-gated posts. Only the file PATH is saved.
+  const selCookiesMode = document.getElementById('sel-videodl-cookies-mode');
+  const selCookiesBrowser = document.getElementById('sel-videodl-cookies-browser');
+  const rowCookiesBrowser = document.getElementById('row-videodl-cookies-browser');
+  const rowCookiesFile = document.getElementById('row-videodl-cookies-file');
+  const cookiesFileDisplay = document.getElementById('videodl-cookies-file-display');
+  let videoDlCookiesFile = '';
+  function refreshVideoDlCookiesRows() {
+    const mode = selCookiesMode ? selCookiesMode.value : 'off';
+    if (rowCookiesBrowser) rowCookiesBrowser.classList.toggle('hidden', mode !== 'browser');
+    if (rowCookiesFile) rowCookiesFile.classList.toggle('hidden', mode !== 'file');
+    if (cookiesFileDisplay) {
+      cookiesFileDisplay.textContent = videoDlCookiesFile || t('videodl_cookies_file_none');
+    }
+  }
+  window.applyVideoDlCookiesConfig = function (cfg) {
+    if (selCookiesMode) selCookiesMode.value = cfg.video_dl_cookies_mode || 'off';
+    if (selCookiesBrowser) selCookiesBrowser.value = cfg.video_dl_cookies_browser || 'chrome';
+    videoDlCookiesFile = cfg.video_dl_cookies_file || '';
+    refreshVideoDlCookiesRows();
+  };
+  async function saveVideoDlCookiesConfig() {
+    refreshVideoDlCookiesRows();
+    try {
+      const c = await invoke('set_video_dl_cookies_config', {
+        mode: selCookiesMode ? selCookiesMode.value : 'off',
+        browser: selCookiesBrowser ? selCookiesBrowser.value : 'chrome',
+        cookiesFile: videoDlCookiesFile,
+        cookies_file: videoDlCookiesFile,
+      });
+      if (c) window.applyVideoDlCookiesConfig(c);
+    } catch (err) {
+      console.warn('set_video_dl_cookies_config error:', err);
+    }
+  }
+  if (selCookiesMode) selCookiesMode.addEventListener('change', saveVideoDlCookiesConfig);
+  if (selCookiesBrowser) selCookiesBrowser.addEventListener('change', saveVideoDlCookiesConfig);
+  const btnBrowseCookies = document.getElementById('btn-browse-videodl-cookies');
+  if (btnBrowseCookies) {
+    btnBrowseCookies.addEventListener('click', async () => {
+      const picked = await invoke('pick_file', {
+        filters: [{ name: 'cookies.txt', extensions: ['txt'] }],
+      }).catch(() => null);
+      if (picked) {
+        videoDlCookiesFile = picked;
+        if (selCookiesMode) selCookiesMode.value = 'file';
+        await saveVideoDlCookiesConfig();
+      }
+    });
+  }
+  const btnClearCookies = document.getElementById('btn-clear-videodl-cookies');
+  if (btnClearCookies) {
+    btnClearCookies.addEventListener('click', async () => {
+      videoDlCookiesFile = '';
+      await saveVideoDlCookiesConfig();
     });
   }
 

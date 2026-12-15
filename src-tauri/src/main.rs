@@ -58,5 +58,33 @@ fn main() {
         std::process::exit(if report["ok"].as_bool().unwrap_or(false) { 0 } else { 1 });
     }
 
+    // 14/12/2026 — 1.0.9.2: hidden self-test flag for login cookies.
+    // Runs the REAL cookies-args + yt-dlp simulate path with no window,
+    // writes %TEMP%\pizza-diagnose-cookies.json and exits.
+    // Usage: pizza-converter.exe --pizza-diagnose-cookies [url] [off|browser|file] [browser] [cookies-file]
+    if args.iter().any(|a| a == "--pizza-diagnose-cookies") {
+        let after: Vec<String> = args
+            .iter()
+            .skip_while(|a| a.as_str() != "--pizza-diagnose-cookies")
+            .skip(1)
+            .cloned()
+            .collect();
+        let url = after
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "https://www.instagram.com/reel/DHkLtV5u3oC/".to_string());
+        let mode = after.get(1).cloned().unwrap_or_else(|| "off".to_string());
+        let browser = after.get(2).cloned().unwrap_or_else(|| "chrome".to_string());
+        let file = after.get(3).cloned().unwrap_or_default();
+        let report = convertx_lib::video_downloader::diagnose_cookies_blocking(&url, &mode, &browser, &file);
+        let out_path = std::env::temp_dir().join("pizza-diagnose-cookies.json");
+        let _ = std::fs::write(
+            &out_path,
+            serde_json::to_string_pretty(&report).unwrap_or_default(),
+        );
+        eprintln!("diagnose-cookies report written to {}", out_path.display());
+        std::process::exit(if report["ok"].as_bool().unwrap_or(false) { 0 } else { 1 });
+    }
+
     convertx_lib::run();
 }

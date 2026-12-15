@@ -92,6 +92,8 @@ from test_10819 import (
 )
 # 08/12/2026 - 1.0.9.1: Smart Cut English labels + closed-state Quick build panel.
 from test_1091 import TestSmartCut1091
+# 14/12/2026 - 1.0.9.2: login cookies (browser + cookies.txt) for Video Downloader.
+from test_1092 import TestLoginCookies1092
 
 def run_suite(tiers=None, verbose=False, json_output=False):
     suite = unittest.TestSuite()
@@ -125,7 +127,8 @@ def run_suite(tiers=None, verbose=False, json_output=False):
                 TestLazyAudiogramLoader, TestLiveDemoFillsPanel, TestRadialBadgeScale,
                 TestEmbeddedScriptUndefinedNames, TestRenderSpeedEncoderWiring,
                 TestExistingSubtitleCandidates, TestLoadExistingSubtitles,
-                TestExistingSubtitleWiring, TestSmartCut1091):
+                TestExistingSubtitleWiring, TestSmartCut1091,
+                TestLoginCookies1092):
         tier5_suite.addTests(loader.loadTestsFromTestCase(_tc))
 
     tier_map = {

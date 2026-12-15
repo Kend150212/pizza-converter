@@ -263,6 +263,7 @@ pub fn run() {
             config::set_autostart,
             config::set_output_dir,
             config::set_video_dl_output_dir,
+            config::set_video_dl_cookies_config,
             config::set_language,
             config::set_menu_layout,
             config::set_ai_highlight_config,
