@@ -73,8 +73,8 @@ def ffprobe_info(path: str, ffmpeg_bin: str) -> dict:
                 elif st.get("codec_type") == "audio":
                     has_audio = True
             return {"duration": dur, "width": w, "height": h, "has_audio": has_audio}
-    except Exception:
-        pass
+    except Exception as _err:
+        sys.stderr.write(f"[WARN] script_director_worker.py:L76: {_err}\n")
     try:
         res = run_no_window([ffmpeg_bin, "-hide_banner", "-i", path], timeout=15)
         err = res.stderr or ""
@@ -88,8 +88,8 @@ def ffprobe_info(path: str, ffmpeg_bin: str) -> dict:
         has_audio = "Audio:" in err
         if dur > 0.0:
             return {"duration": dur, "width": w, "height": h, "has_audio": has_audio}
-    except Exception:
-        pass
+    except Exception as _err:
+        sys.stderr.write(f"[WARN] script_director_worker.py:L91: {_err}\n")
     return {"duration": 0.0, "width": 1920, "height": 1080, "has_audio": False}
 
 
@@ -141,8 +141,8 @@ def scan_project_folder(folder_path: str) -> dict:
         try:
             with open(script_path, "r", encoding="utf-8", errors="ignore") as f:
                 script_text = f.read().strip()
-        except Exception:
-            pass
+        except Exception as _err:
+            sys.stderr.write(f"[WARN] script_director_worker.py:L144: {_err}\n")
 
     return {
         "folder": folder_path,
@@ -371,10 +371,10 @@ def _describe_segments_with_ai(folder: str, clip_records: list, ai_cfg: dict, ff
                     if "usability_score" in s_upd:
                         try:
                             rec["segments"][idx]["quality_score"] = round(float(s_upd["usability_score"]), 1)
-                        except Exception:
-                            pass
-    except Exception:
-        pass
+                        except Exception as _err:
+                            sys.stderr.write(f"[WARN] script_director_worker.py:L374: {_err}\n")
+    except Exception as _err:
+        sys.stderr.write(f"[WARN] script_director_worker.py:L376: {_err}\n")
 
 
 def index_footage_folder(folder_path: str, videos: list, ffmpeg_bin: str, ai_cfg: dict) -> list:
@@ -434,8 +434,8 @@ def index_footage_folder(folder_path: str, videos: list, ffmpeg_bin: str, ai_cfg
     try:
         with open(cache_path, "w", encoding="utf-8") as f:
             json.dump({"version": 1, "updated_at": int(time.time()), "clips": records}, f, ensure_ascii=False, indent=2)
-    except Exception:
-        pass
+    except Exception as _err:
+        sys.stderr.write(f"[WARN] script_director_worker.py:L437: {_err}\n")
 
     return records
 
@@ -519,8 +519,8 @@ def split_script_into_beats(script_text: str, ai_cfg: dict) -> list:
                     kws = [str(k).strip() for k in b_upd.get("keywords", []) if str(k).strip()]
                     if 0 <= idx < len(beats) and kws:
                         beats[idx]["keywords"] = kws[:2]
-        except Exception:
-            pass
+        except Exception as _err:
+            sys.stderr.write(f"[WARN] script_director_worker.py:L522: {_err}\n")
 
     return beats
 

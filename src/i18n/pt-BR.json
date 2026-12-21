@@ -472,5 +472,12 @@
   "videodl_cookies_file_none": "Nenhum arquivo selecionado",
   "videodl_cookies_file_browse": "Escolher arquivo…",
   "videodl_cookies_file_clear": "Limpar",
-  "videodl_cookies_warning": "Cookies são a sua sessão. O Pizza guarda só o caminho do arquivo e nunca os compartilha — não envie seu cookies.txt para ninguém."
+  "videodl_cookies_warning": "Cookies são a sua sessão. O Pizza guarda só o caminho do arquivo e nunca os compartilha — não envie seu cookies.txt para ninguém.",
+  "fmt_ai_auto_build": "Auto-Montagem",
+  "op_ai_auto_build_desc": "Auto-montagem em um clique: corta as melhores cenas na duração alvo com legendas sincronizadas",
+  "op_ag_chefs_table_desc": "Cozinha rústica aconchegante e chapéu de chef, fundo fotográfico IA",
+  "op_ag_news_desk_desc": "Estúdio de notícias com faixa LIVE, fundo fotográfico IA",
+  "op_ag_retro_radio_desc": "Rádio de madeira quente e brilho âmbar, fundo fotográfico IA",
+  "op_ag_stage_live_desc": "Holofotes e palco ao vivo, fundo fotográfico IA",
+  "op_ag_storybook_kids_desc": "Livro infantil de balões e arco-íris, fundo fotográfico IA"
 }

@@ -129,8 +129,8 @@ def detect_best_h264_encoder(ffmpeg_bin, render_speed="balanced"):
             if r.returncode == 0:
                 _BEST_ENCODER_CACHE[cache_key] = (name, flags)
                 return _BEST_ENCODER_CACHE[cache_key]
-        except Exception:
-            pass
+        except Exception as _err:
+            sys.stderr.write(f"[WARN] montage_worker.py:L132: {_err}\n")
     _BEST_ENCODER_CACHE[cache_key] = ("libx264", ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"])
     return _BEST_ENCODER_CACHE[cache_key]
 
@@ -180,8 +180,8 @@ def get_video_info(ffmpeg_bin, path):
                 dur = max(dur, float(data["format"]["duration"]))
             if dur > 0.1:
                 return w, h, fps, dur
-        except Exception:
-            pass
+        except Exception as _err:
+            sys.stderr.write(f"[WARN] montage_worker.py:L183: {_err}\n")
 
     # Fallback 2: Parse `ffmpeg -i <path>` stderr header (works on every FFmpeg install even without ffprobe)
     try:
@@ -205,8 +205,8 @@ def get_video_info(ffmpeg_bin, path):
                 fps = f_val
         if dur > 0.1:
             return w, h, fps, dur
-    except Exception:
-        pass
+    except Exception as _err:
+        sys.stderr.write(f"[WARN] montage_worker.py:L208: {_err}\n")
 
     # Fallback 3: OpenCV frame count
     try:
@@ -222,8 +222,8 @@ def get_video_info(ffmpeg_bin, path):
             if fps > 0 and frames > 0:
                 dur = max(dur, frames / fps)
             cap.release()
-    except Exception:
-        pass
+    except Exception as _err:
+        sys.stderr.write(f"[WARN] montage_worker.py:L225: {_err}\n")
 
     return w, h, fps, (dur if dur > 0.1 else 60.0)
 
@@ -248,10 +248,10 @@ def _extract_quick_clip_speech_snippets(inputs, ffmpeg_bin, tmp_dir):
                 snippets[idx] = txt[:240]
                 try:
                     os.remove(mini_wav)
-                except Exception:
-                    pass
-    except Exception:
-        pass
+                except Exception as _err:
+                    sys.stderr.write(f"[WARN] montage_worker.py:L251: {_err}\n")
+    except Exception as _err:
+        sys.stderr.write(f"[WARN] montage_worker.py:L253: {_err}\n")
     return snippets
 
 

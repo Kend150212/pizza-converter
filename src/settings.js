@@ -189,7 +189,8 @@ function ensureContactFormLoaded(forceReload) {
   const isMac = /mac/i.test(navigator.platform || navigator.userAgent || '');
   const osName = isMac ? 'macOS' : 'Windows';
   const plan = (typeof window._currentProState !== 'undefined' && window._currentProState) ? 'PRO' : 'FREE';
-  const targetSrc = `contact-embed.html?os=${encodeURIComponent(osName)}&version=1.0.4&plan=${encodeURIComponent(plan)}${forceReload ? '&_t=' + Date.now() : ''}`;
+  const curVer = (document.getElementById('app-version-badge')?.textContent || '1.0.9').trim().replace(/^v/i, '');
+  const targetSrc = `contact-embed.html?os=${encodeURIComponent(osName)}&version=${encodeURIComponent(curVer)}&plan=${encodeURIComponent(plan)}${forceReload ? '&_t=' + Date.now() : ''}`;
   if (forceReload || !iframe.dataset.loadedWithParams) {
     iframe.src = targetSrc;
     iframe.dataset.loadedWithParams = '1';
@@ -1160,7 +1161,7 @@ async function init() {
   await loadLocale(cfg.language || 'en');
   document.getElementById('output-path').textContent = cfg.output_dir || t('output_default');
   buildLangList(cfg.language || 'en');
-  const curVer = (document.getElementById('app-version-badge') && document.getElementById('app-version-badge').textContent) || '1.0.4.0';
+  const curVer = (document.getElementById('app-version-badge') && document.getElementById('app-version-badge').textContent) || '1.0.9';
   document.getElementById('about-line').textContent = t('about_version', { version: curVer });
   await refreshProStatusUI();
   initOnboardingTour(cfg);
@@ -1318,7 +1319,7 @@ function buildLangList(current) {
       activeTourLang = (code || 'en').toLowerCase().startsWith('vi') ? 'vi' : 'en';
       setGuideTabLanguage(activeTourLang);
       renderOnboardingTourStep();
-      const curVer = (document.getElementById('app-version-badge') && document.getElementById('app-version-badge').textContent) || '1.0.4.0';
+      const curVer = (document.getElementById('app-version-badge') && document.getElementById('app-version-badge').textContent) || '1.0.9';
       document.getElementById('about-line').textContent = t('about_version', { version: curVer });
       await refreshProStatusUI();
       await renderHistory(false);
@@ -1638,7 +1639,7 @@ async function checkForAppUpdates(isManual = false) {
     if (lblManual) lblManual.textContent = 'Checking...';
   }
 
-  let localVer = '1.0.8.0';
+  let localVer = '1.0.9';
   const badge = document.getElementById('app-version-badge');
   if (badge && badge.textContent) {
     localVer = badge.textContent.replace(/^v/i, '').trim();
@@ -6238,7 +6239,6 @@ window.addEventListener('resize', function () { if (bcEdCtx) renderBcEditor(bcEd
 // ═══════════════════════════════════════════════════════════════════════
 (function initVoiceStudioUI() {
   const tglMaster = document.getElementById('tgl-vs-master');
-  const tglOverride = document.getElementById('tgl-vs-override-global');
   const badgeMaster = document.getElementById('vs-master-badge');
   const voiceList = document.getElementById('vs-voice-list');
   const countBadge = document.getElementById('vs-voice-count-badge');
@@ -6247,15 +6247,6 @@ window.addEventListener('resize', function () { if (bcEdCtx) renderBcEditor(bcEd
   const inpSearch = document.getElementById('inp-vs-search');
   const activeVoicePill = document.getElementById('vs-active-voice-pill');
   const langDetectedTag = document.getElementById('vs-lang-detected-tag');
-
-  const btnRecordMic = document.getElementById('btn-vs-record-mic');
-  const btnUploadAudio = document.getElementById('btn-vs-upload-audio');
-  const recordStatusBox = document.getElementById('vs-record-status-box');
-  const recordStatusLabel = document.getElementById('vs-record-status-label');
-  const recordTimer = document.getElementById('vs-record-timer');
-  const recordProgress = document.getElementById('vs-record-progress');
-  const inpCloneName = document.getElementById('inp-vs-clone-name');
-  const btnSubmitClone = document.getElementById('btn-vs-submit-clone');
 
   const txtScript = document.getElementById('txt-vs-script');
   const charCount = document.getElementById('vs-char-count');
@@ -6578,10 +6569,6 @@ window.addEventListener('resize', function () { if (bcEdCtx) renderBcEditor(bcEd
         tglMaster.classList.toggle('active', cfg.vs_enabled !== false);
         tglMaster.setAttribute('aria-pressed', cfg.vs_enabled !== false ? 'true' : 'false');
       }
-      if (tglOverride) {
-        tglOverride.classList.toggle('active', cfg.vs_override_global !== false);
-        tglOverride.setAttribute('aria-pressed', cfg.vs_override_global !== false ? 'true' : 'false');
-      }
       if (cfg.vs_active_voice) {
         activeVoiceId = cfg.vs_active_voice;
       }
@@ -6789,19 +6776,6 @@ window.addEventListener('resize', function () { if (bcEdCtx) renderBcEditor(bcEd
           badgeMaster.textContent = willEnable ? 'OFFLINE · READY' : 'DISABLED';
           badgeMaster.className = willEnable ? 'cai-status-pill pro' : 'cai-status-pill none';
         }
-      } catch (e) {
-        console.error(e);
-      }
-    });
-  }
-
-  if (tglOverride) {
-    tglOverride.addEventListener('click', async () => {
-      const willOverride = !tglOverride.classList.contains('active');
-      tglOverride.classList.toggle('active', willOverride);
-      tglOverride.setAttribute('aria-pressed', willOverride ? 'true' : 'false');
-      try {
-        await invoke('voice_studio_set_override_global', { overrideGlobal: willOverride });
       } catch (e) {
         console.error(e);
       }

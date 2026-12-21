@@ -472,5 +472,12 @@
   "videodl_cookies_file_none": "Sin archivo seleccionado",
   "videodl_cookies_file_browse": "Elegir archivo…",
   "videodl_cookies_file_clear": "Borrar",
-  "videodl_cookies_warning": "Las cookies son tu sesión. Pizza solo guarda la ruta del archivo y nunca las comparte: no envíes tu cookies.txt a nadie."
+  "videodl_cookies_warning": "Las cookies son tu sesión. Pizza solo guarda la ruta del archivo y nunca las comparte: no envíes tu cookies.txt a nadie.",
+  "fmt_ai_auto_build": "Auto-Montaje",
+  "op_ai_auto_build_desc": "Auto-montaje en un clic: corta las mejores escenas a tu duración objetivo con subtítulos sincronizados",
+  "op_ag_chefs_table_desc": "Cocina rústica cálida y gorro de chef, fondo fotográfico IA",
+  "op_ag_news_desk_desc": "Estudio de noticias con franja LIVE, fondo fotográfico IA",
+  "op_ag_retro_radio_desc": "Radio de madera cálida y brillo ámbar, fondo fotográfico IA",
+  "op_ag_stage_live_desc": "Focos y escenario en vivo, fondo fotográfico IA",
+  "op_ag_storybook_kids_desc": "Cuento infantil de globos y arcoíris, fondo fotográfico IA"
 }

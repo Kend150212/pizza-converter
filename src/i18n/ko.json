@@ -472,5 +472,12 @@
   "videodl_cookies_file_none": "선택된 파일 없음",
   "videodl_cookies_file_browse": "파일 선택…",
   "videodl_cookies_file_clear": "지우기",
-  "videodl_cookies_warning": "쿠키는 로그인 세션입니다. Pizza는 파일 경로만 저장하고 절대 공유하지 않습니다. cookies.txt를 누구에게도 보내지 마세요."
+  "videodl_cookies_warning": "쿠키는 로그인 세션입니다. Pizza는 파일 경로만 저장하고 절대 공유하지 않습니다. cookies.txt를 누구에게도 보내지 마세요.",
+  "fmt_ai_auto_build": "자동 편집",
+  "op_ai_auto_build_desc": "원클릭 자동 편집: 최고의 장면을 목표 길이에 맞춰 컷 편집하고 자막을 자동 동기화",
+  "op_ag_chefs_table_desc": "따뜻한 주방과 셰프 모자, AI 사진 배경",
+  "op_ag_news_desk_desc": "LIVE 하단 바가 있는 뉴스 스튜디오, AI 사진 배경",
+  "op_ag_retro_radio_desc": "따뜻한 우드 라디오와 호박빛 조명, AI 사진 배경",
+  "op_ag_stage_live_desc": "스포트라이트와 라이브 무대, AI 사진 배경",
+  "op_ag_storybook_kids_desc": "풍선과 무지개 동화책 스타일, AI 사진 배경"
 }

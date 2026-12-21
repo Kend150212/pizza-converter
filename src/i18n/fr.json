@@ -472,5 +472,12 @@
   "videodl_cookies_file_none": "Aucun fichier sélectionné",
   "videodl_cookies_file_browse": "Choisir un fichier…",
   "videodl_cookies_file_clear": "Effacer",
-  "videodl_cookies_warning": "Les cookies sont votre session. Pizza ne conserve que le chemin du fichier et ne les partage jamais — n'envoyez votre cookies.txt à personne."
+  "videodl_cookies_warning": "Les cookies sont votre session. Pizza ne conserve que le chemin du fichier et ne les partage jamais — n'envoyez votre cookies.txt à personne.",
+  "fmt_ai_auto_build": "Auto-Montage",
+  "op_ai_auto_build_desc": "Auto-montage en un clic : coupe les meilleures scènes à la durée voulue avec sous-titres assortis",
+  "op_ag_chefs_table_desc": "Cuisine rustique chaleureuse et toque de chef, fond photo IA",
+  "op_ag_news_desk_desc": "Studio d’actualités avec bandeau LIVE, fond photo IA",
+  "op_ag_retro_radio_desc": "Radio en bois chaleureux et lueur ambrée, fond photo IA",
+  "op_ag_stage_live_desc": "Projecteurs et scène live, fond photo IA",
+  "op_ag_storybook_kids_desc": "Livre de contes ballons et arc-en-ciel, fond photo IA"
 }

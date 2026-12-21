@@ -47,8 +47,8 @@ for _stream_name in ("stdout", "stderr"):
     if _stream is not None and hasattr(_stream, "reconfigure"):
         try:
             _stream.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
+        except Exception as _err:
+            sys.stderr.write(f"[WARN] tts_provider.py:L50: {_err}\n")
 
 CREATE_NO_WINDOW = (0x08000000 | 0x00004000) if os.name == "nt" else 0
 
@@ -75,8 +75,8 @@ def patch_pyav19_compat() -> None:
                 return _orig_av_open(*args, **kwargs)
 
             av.open = _compat_av_open
-    except Exception:
-        pass
+    except Exception as _err:
+        sys.stderr.write(f"[WARN] tts_provider.py:L78: {_err}\n")
 
 
 patch_pyav19_compat()
@@ -130,8 +130,8 @@ def read_stdin_ai_payload() -> Dict[str, Any]:
             parsed = json.loads(raw.strip())
             if isinstance(parsed, dict):
                 _CACHED_STDIN_PAYLOAD = parsed
-    except Exception:
-        pass
+    except Exception as _err:
+        sys.stderr.write(f"[WARN] tts_provider.py:L133: {_err}\n")
     return _CACHED_STDIN_PAYLOAD
 
 
@@ -188,8 +188,8 @@ def probe_ffmpeg_filters(ffmpeg_bin: str) -> frozenset:
                     if re.match(r"^[a-z0-9_]+$", token):
                         found.add(token)
                         break
-    except Exception:
-        pass
+    except Exception as _err:
+        sys.stderr.write(f"[WARN] tts_provider.py:L191: {_err}\n")
     return frozenset(found)
 
 
@@ -459,8 +459,8 @@ def find_voice_profile_path(vid: str) -> Optional[str]:
                         if mt > newest_mtime:
                             newest_mtime = mt
                             newest_path = fp
-            except Exception:
-                pass
+            except Exception as _err:
+                sys.stderr.write(f"[WARN] tts_provider.py:L462: {_err}\n")
         return newest_path
 
     for d in dirs:
@@ -480,10 +480,10 @@ def find_voice_profile_path(vid: str) -> Optional[str]:
                         or str(pdata.get("name", "")).strip().lower() == v_clean.lower()
                     ):
                         return os.path.abspath(fp)
-                except Exception:
-                    pass
-        except Exception:
-            pass
+                except Exception as _err:
+                    sys.stderr.write(f"[WARN] tts_provider.py:L483: {_err}\n")
+        except Exception as _err:
+            sys.stderr.write(f"[WARN] tts_provider.py:L485: {_err}\n")
     return None
 
 
@@ -583,8 +583,8 @@ def prepare_clean_reference_wav(
             f0_median = float(np.median(vf0))
             f0_mean = float(np.mean(vf0))
             f0_std = float(np.std(vf0))
-    except Exception:
-        pass
+    except Exception as _err:
+        sys.stderr.write(f"[WARN] tts_provider.py:L586: {_err}\n")
 
     # Select cleanest ~9.5s voiced speech window if recording exceeds 11.5s
     win_samples = int(target_window_sec * sr)
@@ -682,8 +682,8 @@ def cache_vieneu_latents_for_profile(
                 }
                 _VIENEU_LATENT_CACHE[norm_npz] = preset
                 return preset
-        except Exception:
-            pass
+        except Exception as _err:
+            sys.stderr.write(f"[WARN] tts_provider.py:L685: {_err}\n")
 
     engine = get_vieneu_engine()
     if not engine or not os.path.isfile(ref_wav_path):
@@ -753,8 +753,8 @@ def ensure_clean_clone_profile(
                     try:
                         with open(profile_json_path, "w", encoding="utf-8") as f:
                             json.dump(prof, f, indent=2, ensure_ascii=False)
-                    except Exception:
-                        pass
+                    except Exception as _err:
+                        sys.stderr.write(f"[WARN] tts_provider.py:L756: {_err}\n")
                 sys.stderr.write(
                     f"[INFO] Auto-optimized clone '{prof.get('name', pid)}' ref audio ({cur_dur:.1f}s -> {cleaned['duration_sec']:.1f}s @ 48kHz).\n"
                 )
@@ -785,10 +785,10 @@ def upgrade_all_existing_clone_profiles(ffmpeg_bin: Optional[str] = None) -> Lis
                     if isinstance(pdata, dict) and pdata.get("type", "cloned") != "curated":
                         ensure_clean_clone_profile(pdata, profile_json_path=fp, ffmpeg_bin=ffmpeg_bin, build_vieneu_cache=True)
                         upgraded.append(fp)
-                except Exception:
-                    pass
-        except Exception:
-            pass
+                except Exception as _err:
+                    sys.stderr.write(f"[WARN] tts_provider.py:L788: {_err}\n")
+        except Exception as _err:
+            sys.stderr.write(f"[WARN] tts_provider.py:L790: {_err}\n")
     return upgraded
 
 
@@ -1050,8 +1050,8 @@ def _enroll_elevenlabs_clone_once(
                 try:
                     with open(prof_path, "w", encoding="utf-8") as f:
                         json.dump(prof, f, indent=2, ensure_ascii=False)
-                except Exception:
-                    pass
+                except Exception as _err:
+                    sys.stderr.write(f"[WARN] tts_provider.py:L1053: {_err}\n")
             return vid
     except Exception as e:
         sys.stderr.write(f"[DEBUG] ElevenLabs Instant Voice Clone enrollment skipped: {e}\n")
@@ -1245,8 +1245,8 @@ async def _edge_tts_save_async(
                 if os.path.isfile(out_mp3):
                     try:
                         os.remove(out_mp3)
-                    except Exception:
-                        pass
+                    except Exception as _err:
+                        sys.stderr.write(f"[WARN] tts_provider.py:L1248: {_err}\n")
                 comm = edge_tts.Communicate(text.strip(), cand, rate=rate_str, pitch=pitch_str)
                 await asyncio.wait_for(comm.save(out_mp3), timeout=timeout_sec)
                 if os.path.isfile(out_mp3) and os.path.getsize(out_mp3) > 128:
@@ -1517,8 +1517,8 @@ def synthesize_cue_or_text(
         if raw_source and os.path.isfile(raw_source):
             try:
                 os.remove(raw_source)
-            except Exception:
-                pass
+            except Exception as _err:
+                sys.stderr.write(f"[WARN] tts_provider.py:L1520: {_err}\n")
 
 
 # ---------------------------------------------------------------------------
@@ -1748,8 +1748,8 @@ def _separate_accompaniment_stem_48k(
                 inst, sr_i = sf.read(fp, dtype="float32", always_2d=True)
                 if sr_i == 48000 and inst.shape[1] >= 2:
                     return inst[:, :2], True
-    except Exception:
-        pass
+    except Exception as _err:
+        sys.stderr.write(f"[WARN] tts_provider.py:L1751: {_err}\n")
 
     # 2. Try `demucs` CLI if installed in Python environment
     if shutil.which("demucs"):
@@ -1771,8 +1771,8 @@ def _separate_accompaniment_stem_48k(
                     if inst.shape[1] == 1:
                         inst = np.repeat(inst, 2, axis=1)
                     return inst[:, :2], True
-        except Exception:
-            pass
+        except Exception as _err:
+            sys.stderr.write(f"[WARN] tts_provider.py:L1774: {_err}\n")
 
     # 3. Built-in Zero-Download Mid/Side Speech-Formant Vocal Suppressor (48kHz Stereo)
     # Decomposes L/R into Mid = 0.5*(L+R) and Side = 0.5*(L-R).
@@ -2331,8 +2331,8 @@ def _manifest_segment(s):
     if s.get("word_start") is not None:
         try:
             seg["word_start"] = round(float(s["word_start"]), 3)
-        except (TypeError, ValueError):
-            pass
+        except (TypeError, ValueError) as _err:
+            sys.stderr.write(f"[WARN] tts_provider.py:L2334: {_err}\n")
     if s.get("dub_start") is not None:
         seg["dub_start"] = round(float(s["dub_start"]), 3)
     if s.get("dub_end") is not None:
@@ -2402,8 +2402,8 @@ def _normalize_manifest_segments(raw_segs):
         if raw.get("word_start") is not None:
             try:
                 seg["word_start"] = float(raw["word_start"])
-            except (TypeError, ValueError):
-                pass
+            except (TypeError, ValueError) as _err:
+                sys.stderr.write(f"[WARN] tts_provider.py:L2405: {_err}\n")
         out.append(seg)
     return out or None
 

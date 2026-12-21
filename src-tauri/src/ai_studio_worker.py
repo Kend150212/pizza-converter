@@ -62,8 +62,8 @@ if os.name == "nt":
     try:
         import ctypes
         ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x00004000)
-    except Exception:
-        pass
+    except Exception as _err:
+        sys.stderr.write(f"[WARN] ai_studio_worker.py:L65: {_err}\n")
 
 _BEST_ENCODER_CACHE = {}
 _CUDA_OVERLAY_CACHE = None
@@ -103,8 +103,8 @@ def detect_best_h264_encoder(ffmpeg_bin, render_speed="balanced"):
             if r.returncode == 0:
                 _BEST_ENCODER_CACHE[cache_key] = (name, flags)
                 return _BEST_ENCODER_CACHE[cache_key]
-        except Exception:
-            pass
+        except Exception as _err:
+            sys.stderr.write(f"[WARN] ai_studio_worker.py:L106: {_err}\n")
     _BEST_ENCODER_CACHE[cache_key] = ("libx264", ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"])
     return _BEST_ENCODER_CACHE[cache_key]
 
@@ -169,10 +169,10 @@ def create_smart_whisper_model(model_name):
             for ctype in ("int8_float16", "float16", "int8"):
                 try:
                     return WhisperModel(model_name, device="cuda", compute_type=ctype)
-                except Exception:
-                    pass
-    except Exception:
-        pass
+                except Exception as _err:
+                    sys.stderr.write(f"[WARN] ai_studio_worker.py:L172: {_err}\n")
+    except Exception as _err:
+        sys.stderr.write(f"[WARN] ai_studio_worker.py:L174: {_err}\n")
     workers = max(1, min(3, SAFE_CPU_THREADS // 4))
     return WhisperModel(
         model_name,
@@ -257,8 +257,8 @@ def get_video_info(in_path, ffmpeg_bin=None):
             m_dim = re.search(r"Stream #.*Video:.*?,\s*(\d{2,5})x(\d{2,5})\b", info_txt)
             if m_dim:
                 w, h = int(m_dim.group(1)), int(m_dim.group(2))
-        except Exception:
-            pass
+        except Exception as _err:
+            sys.stderr.write(f"[WARN] ai_studio_worker.py:L260: {_err}\n")
     return w, h, fps, (dur if dur > 0.5 else 300.0)
 
 
@@ -276,8 +276,8 @@ def get_exact_media_duration(path, fallback_dur):
                 d = frames / fps
                 if d > 0.1:
                     return d
-    except Exception:
-        pass
+    except Exception as _err:
+        sys.stderr.write(f"[WARN] ai_studio_worker.py:L279: {_err}\n")
     return fallback_dur
 
 
@@ -1268,8 +1268,8 @@ def render_clip_with_ffmpeg(
                             try:
                                 fnt = ImageFont.truetype(fp, fs_px)
                                 break
-                            except Exception:
-                                pass
+                            except Exception as _err:
+                                sys.stderr.write(f"[WARN] ai_studio_worker.py:L1271: {_err}\n")
                     blank_p = os.path.join(tmp_dir, "hl_blank.png")
                     Image.new("RGBA", (jw, band_h), (0, 0, 0, 0)).save(blank_p, "PNG")
                     with open(ass_path, "r", encoding="utf-8") as af:
@@ -1341,8 +1341,8 @@ def render_clip_with_ffmpeg(
                         subprocess.run(pil_base + enc_flags + sub_tail, cwd=tmp_dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=CREATE_NO_WINDOW, check=False)
                     if (not os.path.isfile(abs_out_path) or os.path.getsize(abs_out_path) < 1024) and enc_name != "libx264":
                         subprocess.run(pil_base + cpu_fallback_flags + sub_tail, cwd=tmp_dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=CREATE_NO_WINDOW, check=False)
-                except Exception:
-                    pass
+                except Exception as _err:
+                    sys.stderr.write(f"[WARN] ai_studio_worker.py:L1344: {_err}\n")
             if not os.path.isfile(abs_out_path) or os.path.getsize(abs_out_path) < 1024:
                 shutil.copyfile(joined_mp4, abs_out_path)
         else:
@@ -1678,8 +1678,8 @@ def run_auto_build(in_path, out_path, out_dir, aspect, captions_on, clean_filler
             if os.path.isfile(tmp_wav):
                 try:
                     os.remove(tmp_wav)
-                except Exception:
-                    pass
+                except Exception as _err:
+                    sys.stderr.write(f"[WARN] ai_studio_worker.py:L1681: {_err}\n")
         if not segments or not any((s.get("words") or s.get("text")) for s in segments):
             raise RuntimeError(
                 "No speech detected in this video - Auto Build needs spoken audio to write captions and pick scenes. "
@@ -1797,8 +1797,8 @@ def main():
         if os.path.isfile(tmp_wav):
             try:
                 os.remove(tmp_wav)
-            except Exception:
-                pass
+            except Exception as _err:
+                sys.stderr.write(f"[WARN] ai_studio_worker.py:L1800: {_err}\n")
 
     emit_prog(52, "Scoring & selecting best highlight scenes...")
     clip_groups = select_clips_by_mode(

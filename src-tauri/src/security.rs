@@ -11,11 +11,10 @@ use std::time::Duration;
 #[allow(dead_code)]
 static TAMPER_DETECTED: AtomicBool = AtomicBool::new(false);
 
-/// Get current application package version with build profile
+/// Get current application package version from Cargo.toml
 #[tauri::command]
 pub fn get_app_version() -> String {
-    let ver = "1.0.7.0";
-    format!("v{}", ver)
+    format!("v{}", env!("CARGO_PKG_VERSION"))
 }
 
 /// Perform active debugger inspection

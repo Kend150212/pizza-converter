@@ -472,5 +472,12 @@
   "videodl_cookies_file_none": "ファイル未選択",
   "videodl_cookies_file_browse": "ファイルを選択…",
   "videodl_cookies_file_clear": "クリア",
-  "videodl_cookies_warning": "Cookie はあなたのログインセッションです。Pizza はファイルパスだけを保存し、共有することはありません。cookies.txt を誰にも送らないでください。"
+  "videodl_cookies_warning": "Cookie はあなたのログインセッションです。Pizza はファイルパスだけを保存し、共有することはありません。cookies.txt を誰にも送らないでください。",
+  "fmt_ai_auto_build": "自動編集",
+  "op_ai_auto_build_desc": "ワンクリック自動編集：最適なシーンを目標の長さにカットし、同期した字幕を追加",
+  "op_ag_chefs_table_desc": "温かみのあるキッチンとシェフ帽、AI写真背景",
+  "op_ag_news_desk_desc": "LIVEテロップ付きニューススタジオ、AI写真背景",
+  "op_ag_retro_radio_desc": "木製ラジオと琥珀色の光、AI写真背景",
+  "op_ag_stage_live_desc": "スポットライトとライブステージ、AI写真背景",
+  "op_ag_storybook_kids_desc": "風船と虹の絵本スタイル、AI写真背景"
 }

@@ -34,8 +34,8 @@ def configure_utf8_stdio():
         if stream is not None and hasattr(stream, "reconfigure"):
             try:
                 stream.reconfigure(encoding="utf-8", errors="replace")
-            except Exception:
-                pass
+            except Exception as _err:
+                sys.stderr.write(f"[WARN] cloud_ai_bridge.py:L37: {_err}\n")
 
 
 def install_pyav19_compat_shim():
@@ -65,8 +65,8 @@ def install_pyav19_compat_shim():
 
             setattr(_patched_av_open, "_pizza_pyav19_patched", True)
             av.open = _patched_av_open
-    except Exception:
-        pass
+    except Exception as _err:
+        sys.stderr.write(f"[WARN] cloud_ai_bridge.py:L68: {_err}\n")
 
 
 configure_utf8_stdio()
@@ -127,8 +127,8 @@ def read_stdin_payload() -> dict:
             if isinstance(parsed, dict):
                 _STDIN_PAYLOAD_CACHE = parsed
                 return dict(_STDIN_PAYLOAD_CACHE)
-        except Exception:
-            pass
+        except Exception as _err:
+            sys.stderr.write(f"[WARN] cloud_ai_bridge.py:L130: {_err}\n")
 
     try:
         if sys.stdin is None or sys.stdin.closed or sys.stdin.isatty():
@@ -506,8 +506,8 @@ def extract_json_payload(raw_text: str):
     for candidate in (cleaned, re.sub(r",\s*([}\]])", r"\1", cleaned)):
         try:
             return json.loads(candidate)
-        except Exception:
-            pass
+        except Exception as _err:
+            sys.stderr.write(f"[WARN] cloud_ai_bridge.py:L509: {_err}\n")
 
     decoder = json.JSONDecoder()
     for idx, ch in enumerate(cleaned):
@@ -517,8 +517,8 @@ def extract_json_payload(raw_text: str):
                 try:
                     obj, _ = decoder.raw_decode(variant)
                     return obj
-                except Exception:
-                    pass
+                except Exception as _err:
+                    sys.stderr.write(f"[WARN] cloud_ai_bridge.py:L520: {_err}\n")
     return None
 
 

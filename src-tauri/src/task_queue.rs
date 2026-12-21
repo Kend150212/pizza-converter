@@ -58,7 +58,7 @@ pub fn queue_file_path(app: &AppHandle) -> Option<PathBuf> {
 }
 
 pub fn load_tasks_from_path(path: &Path) -> Vec<PersistedTask> {
-    let _guard = QUEUE_MUTEX.lock().unwrap();
+    let _guard = QUEUE_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     load_unlocked(path)
 }
 
@@ -88,7 +88,7 @@ fn save_unlocked(path: &Path, items: &[PersistedTask]) {
 }
 
 pub fn upsert_task_to_path(path: &Path, task: PersistedTask) {
-    let _guard = QUEUE_MUTEX.lock().unwrap();
+    let _guard = QUEUE_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     let mut items = load_unlocked(path);
     items.retain(|t| t.task_id != task.task_id);
     items.insert(0, task);
@@ -96,7 +96,7 @@ pub fn upsert_task_to_path(path: &Path, task: PersistedTask) {
 }
 
 pub fn set_task_status_at_path(path: &Path, task_id: &str, status: &str) {
-    let _guard = QUEUE_MUTEX.lock().unwrap();
+    let _guard = QUEUE_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     let mut items = load_unlocked(path);
     let mut changed = false;
     for t in items.iter_mut() {
@@ -112,7 +112,7 @@ pub fn set_task_status_at_path(path: &Path, task_id: &str, status: &str) {
 }
 
 pub fn remove_task_from_path(path: &Path, task_id: &str) {
-    let _guard = QUEUE_MUTEX.lock().unwrap();
+    let _guard = QUEUE_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     let mut items = load_unlocked(path);
     let before = items.len();
     items.retain(|t| t.task_id != task_id);
@@ -139,7 +139,7 @@ pub fn update_task_progress(
     let Some(p) = queue_file_path(app) else {
         return;
     };
-    let _guard = QUEUE_MUTEX.lock().unwrap();
+    let _guard = QUEUE_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     let mut items = load_unlocked(&p);
     let mut changed = false;
     for t in items.iter_mut() {

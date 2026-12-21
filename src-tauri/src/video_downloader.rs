@@ -3638,17 +3638,17 @@ fn save_history_unlocked(path: &Path, items: &[DownloadHistoryItem]) -> Result<(
 }
 
 pub fn load_history_from_path(path: &Path) -> Vec<DownloadHistoryItem> {
-    let _guard = HISTORY_MUTEX.lock().unwrap();
+    let _guard = HISTORY_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     load_history_unlocked(path)
 }
 
 pub fn save_history_to_path(path: &Path, items: &[DownloadHistoryItem]) -> Result<(), String> {
-    let _guard = HISTORY_MUTEX.lock().unwrap();
+    let _guard = HISTORY_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     save_history_unlocked(path, items)
 }
 
 pub fn add_history_item_to_path(path: &Path, item: DownloadHistoryItem) -> Result<(), String> {
-    let _guard = HISTORY_MUTEX.lock().unwrap();
+    let _guard = HISTORY_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     let mut items = load_history_unlocked(path);
     items.retain(|i| i.id != item.id);
     items.insert(0, item);
@@ -3656,7 +3656,7 @@ pub fn add_history_item_to_path(path: &Path, item: DownloadHistoryItem) -> Resul
 }
 
 pub fn delete_history_item_from_path(path: &Path, id: &str, delete_disk_file: bool) -> Result<bool, String> {
-    let _guard = HISTORY_MUTEX.lock().unwrap();
+    let _guard = HISTORY_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     let mut items = load_history_unlocked(path);
     let target = items.iter().find(|i| i.id == id).cloned();
     if let Some(item) = target {
@@ -3675,7 +3675,7 @@ pub fn delete_history_item_from_path(path: &Path, id: &str, delete_disk_file: bo
 }
 
 pub fn clear_history_from_path(path: &Path) -> Result<(), String> {
-    let _guard = HISTORY_MUTEX.lock().unwrap();
+    let _guard = HISTORY_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     save_history_unlocked(path, &[])
 }
 
@@ -3687,7 +3687,7 @@ pub async fn video_dl_get_history(app: AppHandle) -> Result<Vec<DownloadHistoryI
         .map(|m| m.keys().cloned().collect())
         .unwrap_or_default();
 
-    let _guard = HISTORY_MUTEX.lock().unwrap();
+    let _guard = HISTORY_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     let mut items = load_history_unlocked(&path);
     let mut dirty = false;
     for item in items.iter_mut() {

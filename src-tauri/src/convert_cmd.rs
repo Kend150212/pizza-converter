@@ -1183,7 +1183,7 @@ pub fn convert_any_cmd(
                 s.spawn(move || {
                     let _worker_ctx = set_current_task_ctx(&task_id, &target);
                     loop {
-                        if first_err.lock().unwrap().is_some() {
+                        if first_err.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
                             break;
                         }
                         let idx = next_idx.fetch_add(1, Ordering::SeqCst);
@@ -1317,7 +1317,7 @@ pub fn convert_any_cmd(
 
                         match single_outcome {
                             Ok(res) => {
-                                outputs.lock().unwrap()[idx] = Some(res);
+                                outputs.lock().unwrap_or_else(|e| e.into_inner())[idx] = Some(res);
                                 let d = done_count.fetch_add(1, Ordering::SeqCst) + 1;
                                 let done_pct = (d * 100) / total;
                                 if d < total {
@@ -1335,7 +1335,7 @@ pub fn convert_any_cmd(
                                 }
                             }
                             Err(err) => {
-                                *first_err.lock().unwrap() = Some(err.clone());
+                                *first_err.lock().unwrap_or_else(|e| e.into_inner()) = Some(err.clone());
                                 if is_cancelled() || err.contains("STOPPED_BY_USER") {
                                     emit_progress(&app, "stopped", idx, total, 0, "⏹ Stopped by user", &target, None, None);
                                 } else {
@@ -1359,7 +1359,7 @@ pub fn convert_any_cmd(
             }
         });
 
-        if let Some(err) = first_err.lock().unwrap().take() {
+        if let Some(err) = first_err.lock().unwrap_or_else(|e| e.into_inner()).take() {
             if is_cancelled() || err.contains("STOPPED_BY_USER") {
                 return Err("Stopped by user".into());
             }
@@ -1367,13 +1367,13 @@ pub fn convert_any_cmd(
             return Err(err);
         }
 
-        let finished_outputs: Vec<String> = Arc::try_unwrap(outputs)
-            .unwrap()
-            .into_inner()
-            .unwrap()
-            .into_iter()
-            .flatten()
-            .collect();
+        let finished_outputs: Vec<String> = match Arc::try_unwrap(outputs) {
+            Ok(mutex) => mutex.into_inner().unwrap_or_else(|e| e.into_inner()),
+            Err(arc) => arc.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+        }
+        .into_iter()
+        .flatten()
+        .collect();
 
         for (idx, res) in finished_outputs.iter().enumerate() {
             let item_str = &inputs[idx];

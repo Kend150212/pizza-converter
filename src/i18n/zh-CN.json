@@ -472,5 +472,12 @@
   "videodl_cookies_file_none": "未选择文件",
   "videodl_cookies_file_browse": "选择文件…",
   "videodl_cookies_file_clear": "清除",
-  "videodl_cookies_warning": "Cookies 就是你的登录会话。Pizza 只保存文件路径，绝不分享——不要把 cookies.txt 发给任何人。"
+  "videodl_cookies_warning": "Cookies 就是你的登录会话。Pizza 只保存文件路径，绝不分享——不要把 cookies.txt 发给任何人。",
+  "fmt_ai_auto_build": "自动剪辑",
+  "op_ai_auto_build_desc": "一键自动剪辑：精选最佳镜头剪至目标时长，并自动匹配字幕",
+  "op_ag_chefs_table_desc": "温馨乡村厨房与厨师帽，AI摄影背景",
+  "op_ag_news_desk_desc": "带 LIVE 底栏的新闻演播室，AI摄影背景",
+  "op_ag_retro_radio_desc": "暖木复古收音机与琥珀光晕，AI摄影背景",
+  "op_ag_stage_live_desc": "聚光灯与现场舞台，AI摄影背景",
+  "op_ag_storybook_kids_desc": "气球与彩虹儿童绘本风，AI摄影背景"
 }

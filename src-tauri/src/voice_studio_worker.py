@@ -39,8 +39,8 @@ for _sname in ("stdout", "stderr"):
     if _s is not None and hasattr(_s, "reconfigure"):
         try:
             _s.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
+        except Exception as _err:
+            sys.stderr.write(f"[WARN] voice_studio_worker.py:L42: {_err}\n")
 
 # Ensure `tts_provider` is importable both in dev (`src-tauri/src`) and compiled temp module dir
 _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -57,8 +57,8 @@ if os.name == "nt":
     try:
         import ctypes
         ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x00004000)
-    except Exception:
-        pass
+    except Exception as _err:
+        sys.stderr.write(f"[WARN] voice_studio_worker.py:L60: {_err}\n")
 
 
 def report_progress(pct: int, stage: str):
@@ -836,10 +836,10 @@ def find_voice_profile_path(vid):
                             d = json.load(f)
                             if d.get("id") == vid or d.get("name", "").strip().lower() == vid.strip().lower():
                                 return full
-                    except Exception:
-                        pass
-        except Exception:
-            pass
+                    except Exception as _err:
+                        sys.stderr.write(f"[WARN] voice_studio_worker.py:L839: {_err}\n")
+        except Exception as _err:
+            sys.stderr.write(f"[WARN] voice_studio_worker.py:L841: {_err}\n")
     return None
 
 
@@ -1314,8 +1314,8 @@ def dub_subtitles_to_file(srt_path, voice_id, output_path, auto_time_fit=True,
     finally:
         try:
             shutil.rmtree(work_dir, ignore_errors=True)
-        except Exception:
-            pass
+        except Exception as _err:
+            sys.stderr.write(f"[WARN] voice_studio_worker.py:L1317: {_err}\n")
 
 
 # ---------------------------------------------------------------------------
