@@ -1725,7 +1725,7 @@ class Handler(BaseHTTPRequestHandler):
             msg = format % args
             if "/status?" in msg and " 200 " in msg:
                 return
-            sys.stderr.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {self.client_address[0]} {msg}\n")
+            sys.stderr.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {self.client_address[0]} {msg}\\n")
             sys.stderr.flush()
         except Exception:
             pass
@@ -2363,7 +2363,7 @@ class DropHandler(BaseHTTPRequestHandler):
             msg = format % args
             if "/status?" in msg and " 200 " in msg:
                 return
-            sys.stderr.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {self.client_address[0]} {msg}\n")
+            sys.stderr.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {self.client_address[0]} {msg}\\n")
             sys.stderr.flush()
         except Exception:
             pass
@@ -2850,7 +2850,7 @@ class PC2PhoneHandler(BaseHTTPRequestHandler):
             msg = format % args
             if "/status?" in msg and " 200 " in msg:
                 return
-            sys.stderr.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {self.client_address[0]} {msg}\n")
+            sys.stderr.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {self.client_address[0]} {msg}\\n")
             sys.stderr.flush()
         except Exception:
             pass
