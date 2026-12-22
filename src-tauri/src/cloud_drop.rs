@@ -1720,7 +1720,15 @@ class FastThreadingHTTPServer(ThreadingHTTPServer):
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    def log_message(self, *args): pass
+    def log_message(self, format, *args):
+        try:
+            msg = format % args
+            if "/status?" in msg and " 200 " in msg:
+                return
+            sys.stderr.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {self.client_address[0]} {msg}\n")
+            sys.stderr.flush()
+        except Exception:
+            pass
 
     def send_cors(self):
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -2109,30 +2117,30 @@ STATE = {"url": LAN_URL, "svg": LOADING_SVG, "ready": False}
 
 I18N_DROP = {
     "en": {
-        "m_badge": "🔒 TLS 1.3 + ONE-TIME TOKEN · ORIGINAL QUALITY",
+        "m_badge": "🔒 ONE-TIME TOKEN · LOCAL WI-FI DIRECT",
         "m_h1": "📲 Send to PC / Mac",
         "m_sub": "Pick multiple photos, videos, PDFs, or any files on your iPhone/Android to beam them straight to <b>Downloads/Pizza Phone Drop</b>.",
         "m_tap": "Tap to Select Multiple Photos / Files",
-        "m_hint": "Works on Wi-Fi, 4G & 5G · Full Resolution",
+        "m_hint": "Same Wi-Fi network · Full Resolution",
         "m_sending": "Sending",
         "m_done": "✓ Sent to PC!",
-        "h_badge": "🔒 TLS 1.3 + ONE-TIME TOKEN · 4G/5G/WIFI",
+        "h_badge": "🔒 ONE-TIME TOKEN · LOCAL WI-FI DIRECT",
         "h_h2": "Scan with iPhone or Android",
-        "h_sub": "Camera app → Scan QR → Pick 1 or multiple files to beam to PC",
+        "h_sub": "Same Wi-Fi → Scan QR → Pick 1 or multiple files to beam to PC",
         "h_empty": "Waiting for phone uploads...",
         "h_btn": "📁 Open Downloads / Pizza Phone Drop",
     },
     "vi": {
-        "m_badge": "🔒 TLS 1.3 + MÃ TOKEN 1 LẦN · CHẤT LƯỢNG GỐC",
+        "m_badge": "🔒 MÃ TOKEN 1 LẦN · WI-FI NỘI BỘ",
         "m_h1": "📲 Gửi File Về Máy Tính (PC / Mac)",
         "m_sub": "Chọn 1 hoặc nhiều ảnh, video 4K, PDF trên iPhone/Android để bắn thẳng về thư mục <b>Downloads/Pizza Phone Drop</b>.",
         "m_tap": "Chạm Để Chọn Nhiều Ảnh / Video / File",
-        "m_hint": "Hoạt động qua Wi-Fi, 4G & 5G · Không nén chất lượng",
+        "m_hint": "Cùng mạng Wi-Fi nội bộ · Không nén chất lượng",
         "m_sending": "Đang gửi",
         "m_done": "✓ Đã gửi xong về máy tính!",
-        "h_badge": "🔒 TLS 1.3 + MÃ TOKEN 1 LẦN · 4G/5G/WIFI",
+        "h_badge": "🔒 MÃ TOKEN 1 LẦN · WI-FI NỘI BỘ",
         "h_h2": "Quét Mã QR Bằng iPhone / Android",
-        "h_sub": "Mở Camera → Quét mã QR → Chọn 1 hoặc nhiều file bắn về máy tính",
+        "h_sub": "Cùng Wi-Fi → Quét mã QR → Chọn 1 hoặc nhiều file bắn về máy tính",
         "h_empty": "Đang chờ nhận file từ điện thoại...",
         "h_btn": "📁 Mở Thư Mục Downloads / Pizza Phone Drop",
     },
@@ -2210,6 +2218,8 @@ inp.addEventListener('change', async () => {{
   const files = Array.from(inp.files || []);
   if (!files.length) return;
   wrap.style.display = 'block';
+  let okCount = 0;
+  let failCount = 0;
   for (let i = 0; i < files.length; i++) {{
     const f = files[i];
     st.textContent = `${{TXT_SEND}} (${{i+1}}/${{files.length}}): ${{f.name}}...`;
@@ -2227,16 +2237,47 @@ inp.addEventListener('change', async () => {{
       xhr.onload = () => {{
         const div = document.createElement('div');
         div.className = 'item';
-        div.innerHTML = `<span>✓ ${{f.name}}</span><span style="color:#5eead4">${{(f.size/1048576).toFixed(1)}} MB</span>`;
+        if (xhr.status >= 200 && xhr.status < 300) {{
+          okCount++;
+          const nm = document.createElement('span');
+          nm.textContent = `✓ ${{f.name}}`;
+          const sz = document.createElement('span');
+          sz.style.color = '#5eead4';
+          sz.textContent = `${{(f.size/1048576).toFixed(1)}} MB`;
+          div.appendChild(nm);
+          div.appendChild(sz);
+        }} else {{
+          failCount++;
+          const nm = document.createElement('span');
+          nm.style.color = '#fb7185';
+          nm.textContent = `✕ ${{f.name}} (HTTP ${{xhr.status}})`;
+          div.appendChild(nm);
+        }}
         list.prepend(div);
         resolve();
       }};
-      xhr.onerror = () => resolve();
+      xhr.onerror = () => {{
+        failCount++;
+        const div = document.createElement('div');
+        div.className = 'item';
+        const nm = document.createElement('span');
+        nm.style.color = '#fb7185';
+        nm.textContent = `✕ ${{f.name}} (Network error — check Wi-Fi & Firewall)`;
+        div.appendChild(nm);
+        list.prepend(div);
+        resolve();
+      }};
       xhr.send(f);
     }});
   }}
   bar.style.width = '100%';
-  st.textContent = TXT_DONE;
+  if (failCount === 0 && okCount > 0) {{
+    st.textContent = TXT_DONE;
+  }} else if (okCount > 0) {{
+    st.textContent = `Sent ${{okCount}}/${{files.length}} (${{failCount}} failed)`;
+  }} else {{
+    st.textContent = `Upload failed (${{failCount}}) — check Wi-Fi & Firewall`;
+  }}
   inp.value = '';
 }});
 </script></body></html>"""
@@ -2292,7 +2333,7 @@ setInterval(async () => {{
       f.innerHTML = j.files.map(x => `<div class="f-row"><span>✓ ${{x.name}}</span><span style="color:#5eead4">${{x.size}}</span></div>`).join('');
     }}
   }} catch (e) {{}}
-}}, 350);
+}}, 1000);
 </script></body></html>"""
 
 def open_drop_folder(target_file=None):
@@ -2317,7 +2358,15 @@ def open_drop_folder(target_file=None):
             pass
 
 class DropHandler(BaseHTTPRequestHandler):
-    def log_message(self, *args): pass
+    def log_message(self, format, *args):
+        try:
+            msg = format % args
+            if "/status?" in msg and " 200 " in msg:
+                return
+            sys.stderr.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {self.client_address[0]} {msg}\n")
+            sys.stderr.flush()
+        except Exception:
+            pass
     def send_cors(self):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
@@ -2453,14 +2502,20 @@ tf = os.path.join(tmp_sub, f"pizza_phone_drop_{port}.py")
 with open(tf, "w", encoding="utf-8") as f:
     f.write(srv_script)
 
+log_path = os.path.join(tmp_sub, "phone_drop.log")
+log_f = open(log_path, "a", encoding="utf-8", buffering=1)
+log_f.write(f"\n[{time.strftime('%Y-%m-%d %H:%M:%S')}] Starting Phone->PC server port={port} lan_url={phone_url} drop_dir={drop_dir}\n")
+log_f.flush()
+
 srv_proc = subprocess.Popen(
     [sys.executable, tf, drop_dir, phone_url, str(port), tunnel_json, app_lang, sec_token],
     stdin=subprocess.DEVNULL,
-    stdout=subprocess.DEVNULL,
-    stderr=subprocess.DEVNULL,
+    stdout=log_f,
+    stderr=log_f,
     close_fds=True,
     **({"creationflags": 0x08000208} if os.name == "nt" else {"start_new_session": True})
 )
+log_f.close()
 
 # Wait only until local HTTP server is listening (~80ms) so window opens INSTANTLY!
 import urllib.request
@@ -2744,7 +2799,7 @@ setInterval(async () => {{
       f.innerHTML = j.events.map(x => `<div class="f-row"><span>${{x.msg}}</span><span style="color:#5eead4">${{x.info}}</span></div>`).join('');
     }}
   }} catch (e) {{}}
-}}, 350);
+}}, 1000);
 </script></body></html>"""
 
 def get_mobile_html():
@@ -2790,7 +2845,15 @@ a.btn-sub{{display:block;background:rgba(255,255,255,0.08);border:1px solid rgba
 </body></html>"""
 
 class PC2PhoneHandler(BaseHTTPRequestHandler):
-    def log_message(self, *args): pass
+    def log_message(self, format, *args):
+        try:
+            msg = format % args
+            if "/status?" in msg and " 200 " in msg:
+                return
+            sys.stderr.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {self.client_address[0]} {msg}\n")
+            sys.stderr.flush()
+        except Exception:
+            pass
     def send_cors(self):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
