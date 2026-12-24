@@ -22,7 +22,7 @@ const AI_OUTER_IDS = new Set([
   'vector_svg', 'seo_alt', 'removebg', 'ai_upscale', 'barcode_pdf', 'design_barcode',
   'scan_doc', 'ocr_text', 'cmp_img_web', 'clean_privacy', 'merge_img_pdf',
   'ai_studio', 'ai_review', 'ai_subtitles', 'ai_burn_captions', 'ai_dubbing', 'ai_audiogram', 'auto_montage',
-  'smart_compress', 'merge_video',
+  'smart_compress', 'remove_watermark', 'merge_video',
   'doc_to_mp3', 'compress', 'split', 'merge', 'protect', 'unlock',
   'sub_translate', 'sub_to_voice', 'cloud_drop'
 ]);
@@ -76,6 +76,7 @@ const SLICE_ICONS = {
   scan_doc: SVG_OPEN + '<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>',
   ocr_text: SVG_OPEN + '<path d="M4 7V4h3M17 4h3v3M4 17v3h3M17 20h3v-3"/><path d="M9 9h6M9 13h6M9 17h4"/></svg>',
   clean_privacy: SVG_OPEN + '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v4"/><circle cx="12" cy="15.5" r="1" fill="currentColor"/></svg>',
+  remove_watermark: SVG_OPEN + '<path d="M12 2l2.2 6.2L20.5 10l-6.3 1.8L12 18l-2.2-6.2L3.5 10l6.3-1.8z"/><line x1="3" y1="3" x2="21" y2="21"/></svg>',
   cmp_img_web: SVG_OPEN + '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>',
   cmp_img_200kb: SVG_OPEN + '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>',
   cmp_img_500kb: SVG_OPEN + '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>',
@@ -197,7 +198,7 @@ const FCOL = {
   ai_upscale: '#06b6d4', upscale_2x: '#38bdf8', upscale_4x: '#f59e0b',
   barcode_pdf: '#ec4899', design_barcode: '#ec4899',
   bc_only_png: '#ec4899', bc_with_photo: '#38bdf8', bc_stamp_photo: '#f59e0b', bc_sheet_a4: '#10b981', bc_custom_input: '#a855f7',
-  ocr_text: '#38bdf8', doc_to_mp3: '#ec4899', clean_privacy: '#14b8a6', merge_img_pdf: '#ff6b8a',
+  ocr_text: '#38bdf8', doc_to_mp3: '#ec4899', clean_privacy: '#14b8a6', remove_watermark: '#38bdf8', merge_img_pdf: '#ff6b8a',
   vector_svg: '#f59e0b', seo_alt: '#a855f7',
   design_open_tpl_ring: '#f59e0b',
   design_cutout_png: '#ff6b8a', design_watermark: '#38bdf8', design_iconize: '#a855f7', design_rename: '#10b981',
@@ -570,6 +571,7 @@ function fmtName(fmt) {
   if (id === 'ocr_text') return tOr('fmt_ocr_text', 'OCR Text');
   if (id === 'doc_to_mp3') return tOr('fmt_doc_to_mp3', 'SpeakMe MP3');
   if (id === 'clean_privacy') return tOr('fmt_clean_privacy', 'Clean EXIF/AI');
+  if (id === 'remove_watermark') return tOr('fmt_remove_watermark', 'Remove Logo');
   if (id === 'vector_svg') return tOr('fmt_vector_svg', 'Vector SVG');
   if (id === 'seo_alt') return tOr('fmt_seo_alt', 'SEO Alt/Title');
   if (id === 'design_open_tpl_ring') return tOr('fmt_design_open_tpl_ring', 'Product Studio');
@@ -961,7 +963,7 @@ function showProTooltip(fmt, label) {
   tooltipEl.classList.remove('hidden');
 }
 function showSizeTooltip(fmt, label) {
-  const isOp = (['vector_svg', 'seo_alt', 'design_open_tpl_ring', 'design_cutout_png', 'design_watermark', 'design_iconize', 'design_barcode', 'barcode_pdf', 'bc_only_png', 'bc_with_photo', 'bc_stamp_photo', 'bc_sheet_a4', 'bc_custom_input', 'design_rename', 'ai_upscale', 'upscale_2x', 'upscale_4x', 'compress', 'split', 'merge', 'merge_video', 'merge_img_pdf', 'cmp_img_web', 'cmp_img_200kb', 'cmp_img_500kb', 'cmp_img_1mb', 'cmp_img_auto', 'smart_compress', 'cmp_10mb', 'cmp_25mb', 'cmp_50mb', 'cmp_half', 'ocr_text', 'doc_to_mp3', 'clean_privacy', 'cloud_pc_to_phone', 'cloud_phone_drop', 'ai_studio', 'ai_shorts', 'ai_summary', 'ai_compilation', 'ai_clean_um', 'ai_auto_build', 'ai_review', 'rev_pin_1', 'rev_pin_2', 'rev_pin_3', 'rev_pin_4', 'rev_pin_5', 'rev_custom', 'ai_subtitles', 'to_srt', 'to_vtt', 'to_ass', 'to_transcript', 'sub_translate', 'sub_to_voice', 'sub_en', 'sub_vi', 'sub_zh', 'sub_ja', 'sub_ko', 'sub_es', 'sub_fr', 'sub_custom', 'ai_burn_captions', 'auto_montage', 'cap_beasty', 'cap_roleplay', 'cap_popline', 'cap_deep_diver', 'cap_one_punch', 'cap_glow', 'ai_dubbing', 'dub_vi', 'dub_en', 'dub_zh', 'dub_ja', 'dub_ko', 'dub_es', 'dub_fr', 'dub_custom', 'dub_style_default', 'dub_style_beasty', 'dub_style_roleplay', 'dub_style_popline', 'dub_style_deep_diver', 'dub_style_one_punch', 'dub_style_glow', 'dub_style_none', 'ai_audiogram', 'ag_daily_cafe', 'ag_vinyl_vibes', 'ag_after_dark', 'ag_studio_pulse', 'ag_sunset_drive', 'ag_neon_city', 'ag_forest_calm', 'ag_ocean_wave', 'ag_golden_hour', 'ag_retro_radio', 'ag_stage_live', 'ag_news_desk', 'ag_storybook_kids', 'ag_chefs_table', 'ai_back', 'dub_clone_add_new', 'spk_clone_add_new'].includes(fmt.id) || fmt.id.startsWith('tpl_') || fmt.id.startsWith('dub_vc_') || fmt.id.startsWith('rev_vc_') || fmt.id.startsWith('dub_clone_') || fmt.id.startsWith('spk_vc_') || fmt.id.startsWith('spk_clone_'));
+  const isOp = (['vector_svg', 'seo_alt', 'design_open_tpl_ring', 'design_cutout_png', 'design_watermark', 'design_iconize', 'design_barcode', 'barcode_pdf', 'bc_only_png', 'bc_with_photo', 'bc_stamp_photo', 'bc_sheet_a4', 'bc_custom_input', 'design_rename', 'ai_upscale', 'upscale_2x', 'upscale_4x', 'compress', 'split', 'merge', 'merge_video', 'merge_img_pdf', 'cmp_img_web', 'cmp_img_200kb', 'cmp_img_500kb', 'cmp_img_1mb', 'cmp_img_auto', 'smart_compress', 'cmp_10mb', 'cmp_25mb', 'cmp_50mb', 'cmp_half', 'ocr_text', 'doc_to_mp3', 'clean_privacy', 'remove_watermark', 'cloud_pc_to_phone', 'cloud_phone_drop', 'ai_studio', 'ai_shorts', 'ai_summary', 'ai_compilation', 'ai_clean_um', 'ai_auto_build', 'ai_review', 'rev_pin_1', 'rev_pin_2', 'rev_pin_3', 'rev_pin_4', 'rev_pin_5', 'rev_custom', 'ai_subtitles', 'to_srt', 'to_vtt', 'to_ass', 'to_transcript', 'sub_translate', 'sub_to_voice', 'sub_en', 'sub_vi', 'sub_zh', 'sub_ja', 'sub_ko', 'sub_es', 'sub_fr', 'sub_custom', 'ai_burn_captions', 'auto_montage', 'cap_beasty', 'cap_roleplay', 'cap_popline', 'cap_deep_diver', 'cap_one_punch', 'cap_glow', 'ai_dubbing', 'dub_vi', 'dub_en', 'dub_zh', 'dub_ja', 'dub_ko', 'dub_es', 'dub_fr', 'dub_custom', 'dub_style_default', 'dub_style_beasty', 'dub_style_roleplay', 'dub_style_popline', 'dub_style_deep_diver', 'dub_style_one_punch', 'dub_style_glow', 'dub_style_none', 'ai_audiogram', 'ag_daily_cafe', 'ag_vinyl_vibes', 'ag_after_dark', 'ag_studio_pulse', 'ag_sunset_drive', 'ag_neon_city', 'ag_forest_calm', 'ag_ocean_wave', 'ag_golden_hour', 'ag_retro_radio', 'ag_stage_live', 'ag_news_desk', 'ag_storybook_kids', 'ag_chefs_table', 'ai_back', 'dub_clone_add_new', 'spk_clone_add_new'].includes(fmt.id) || fmt.id.startsWith('tpl_') || fmt.id.startsWith('dub_vc_') || fmt.id.startsWith('rev_vc_') || fmt.id.startsWith('dub_clone_') || fmt.id.startsWith('spk_vc_') || fmt.id.startsWith('spk_clone_'));
   const proTagHtml = needsPro(fmt) ? `<span class="tag pro">PRO</span>` : '';
   tooltipTitle(`<span>${label}</span>${proTagHtml}${isOp ? '' : `<span class="tag">${t('estimate_tag')}</span>`}`);
   const sizeEl = $('tooltip-size'), deltaEl = $('tooltip-delta'), textEl = $('tooltip-text');
@@ -1021,6 +1023,7 @@ function showSizeTooltip(fmt, label) {
     doc_to_mp3: '🎧 SpeakMe · Click to choose Neural Voice (Auto, Nam Minh, Hoai My, Andrew, Ava, Brian, Cloned) & convert to MP3',
     spk_clone_add_new: '➕ Create new custom voice clone in Voice Studio',
     clean_privacy: 'Strip 100% hidden GPS, Camera EXIF, C2PA & AI watermarks/fingerprints',
+    remove_watermark: 'Auto-detect & remove static corner video logo/watermark (Reverse Alpha v2)',
     merge_img_pdf: 'Combine all selected images in order into 1 single multi-page PDF',
     vector_svg: 'Convert image/logo into full-color scalable Vector .SVG (VTracer spline engine)',
     seo_alt: 'Auto-generate SEO Title, Alt Text, Slug & HTML <img> tag + copy to clipboard',

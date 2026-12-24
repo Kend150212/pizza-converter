@@ -1215,6 +1215,7 @@ pub fn convert_any_cmd(
                                 "doc_summary" | "ai_doc_summary" => summarize_document_ai(&app, item_path)?,
                                 s if s.starts_with("doc_to_mp3") => convert_doc_to_mp3(&app, item_path, idx, total, Some(s))?,
                                 "clean_privacy" => clean_privacy_file(&app, item_path, idx, total)?,
+                "remove_watermark" => crate::ai_studio::run_remove_watermark(&app, item_path)?,
                                 "cmp_10mb" | "cmp_25mb" | "cmp_50mb" | "cmp_half" | "cmp_img_web" | "cmp_img_200kb" | "cmp_img_500kb" | "cmp_img_1mb" | "cmp_img_auto" => {
                                     compress_media_target(&app, item_path, target.as_str(), idx, total)?
                                 }
@@ -1502,6 +1503,7 @@ pub fn convert_any_cmd(
                 "doc_summary" | "ai_doc_summary" => summarize_document_ai(&app, item_path)?,
                 s if s.starts_with("doc_to_mp3") => convert_doc_to_mp3(&app, item_path, idx, total, Some(s))?,
                 "clean_privacy" => clean_privacy_file(&app, item_path, idx, total)?,
+                "remove_watermark" => crate::ai_studio::run_remove_watermark(&app, item_path)?,
                 "cmp_10mb" | "cmp_25mb" | "cmp_50mb" | "cmp_half" | "cmp_img_web" | "cmp_img_200kb" | "cmp_img_500kb" | "cmp_img_1mb" | "cmp_img_auto" => {
                     compress_media_target(&app, item_path, target.as_str(), idx, total)?
                 }

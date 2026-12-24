@@ -479,5 +479,6 @@
   "videodl_cookies_file_none": "No file selected",
   "videodl_cookies_file_browse": "Choose file…",
   "videodl_cookies_file_clear": "Clear",
-  "videodl_cookies_warning": "Cookies are your login session. Pizza only stores the file path and never shares them — do not send your cookies.txt to anyone."
+  "videodl_cookies_warning": "Cookies are your login session. Pizza only stores the file path and never shares them — do not send your cookies.txt to anyone.",
+  "fmt_remove_watermark": "Remove Logo"
 }

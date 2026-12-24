@@ -6487,6 +6487,57 @@ finally:
     }
 }
 
+/// Auto-detect and remove static translucent corner watermarks (e.g., Gemini/Veo)
+/// locally using the Reverse Alpha v2 engine (`watermark_worker.py`).
+pub fn run_remove_watermark(app: &tauri::AppHandle, input: &Path) -> Result<String, String> {
+    let ext = input
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if !matches!(ext.as_str(), "mp4" | "mov" | "mkv" | "webm" | "avi" | "m4v") {
+        return Err("Remove Watermark supports video files (.mp4, .mov, .mkv, .webm, .avi, .m4v)".into());
+    }
+    let parent = input.parent().unwrap_or_else(|| Path::new("."));
+    let stem = input.file_stem().and_then(|s| s.to_str()).unwrap_or("video");
+    let mut out_path = parent.join(format!("{stem}_clean.mp4"));
+    let mut idx = 1;
+    while out_path.exists() {
+        out_path = parent.join(format!("{stem}_clean_{idx}.mp4"));
+        idx += 1;
+    }
+
+    let in_s = input.to_string_lossy().into_owned();
+    let out_s = out_path.to_string_lossy().into_owned();
+    let file_label = input
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("video.mp4");
+    let script = include_str!("watermark_worker.py");
+
+    run_python_streaming_with_ai(
+        app,
+        "remove_watermark",
+        file_label,
+        None,
+        script,
+        &[&in_s, &out_s],
+    )
+    .map_err(|e| {
+        if e == "STOPPED_BY_USER" {
+            e
+        } else {
+            format!("Remove Watermark error: {e}")
+        }
+    })?;
+
+    if out_path.is_file() {
+        Ok(out_s)
+    } else {
+        Err("Cleaned video file was not created".into())
+    }
+}
+
 
 #[cfg(test)]
 mod tests {

@@ -479,5 +479,6 @@
   "videodl_cookies_file_none": "Chưa chọn file",
   "videodl_cookies_file_browse": "Chọn file…",
   "videodl_cookies_file_clear": "Xóa",
-  "videodl_cookies_warning": "Cookies là phiên đăng nhập của anh. Pizza chỉ lưu đường dẫn file và không bao giờ chia sẻ — đừng gửi cookies.txt cho bất kỳ ai."
+  "videodl_cookies_warning": "Cookies là phiên đăng nhập của anh. Pizza chỉ lưu đường dẫn file và không bao giờ chia sẻ — đừng gửi cookies.txt cho bất kỳ ai.",
+  "fmt_remove_watermark": "Xóa Logo"
 }

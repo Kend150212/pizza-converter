@@ -479,5 +479,6 @@
   "op_ag_news_desk_desc": "Estúdio de notícias com faixa LIVE, fundo fotográfico IA",
   "op_ag_retro_radio_desc": "Rádio de madeira quente e brilho âmbar, fundo fotográfico IA",
   "op_ag_stage_live_desc": "Holofotes e palco ao vivo, fundo fotográfico IA",
-  "op_ag_storybook_kids_desc": "Livro infantil de balões e arco-íris, fundo fotográfico IA"
+  "op_ag_storybook_kids_desc": "Livro infantil de balões e arco-íris, fundo fotográfico IA",
+  "fmt_remove_watermark": "Remover Logo"
 }

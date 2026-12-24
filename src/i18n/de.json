@@ -479,5 +479,6 @@
   "op_ag_news_desk_desc": "Nachrichtenstudio mit LIVE-Bauchbinde, KI-Fotohintergrund",
   "op_ag_retro_radio_desc": "Warmes Holzradio & Bernsteinlicht, KI-Fotohintergrund",
   "op_ag_stage_live_desc": "Scheinwerfer & Live-Bühne, KI-Fotohintergrund",
-  "op_ag_storybook_kids_desc": "Luftballons & Regenbogen-Märchenbuch, KI-Fotohintergrund"
+  "op_ag_storybook_kids_desc": "Luftballons & Regenbogen-Märchenbuch, KI-Fotohintergrund",
+  "fmt_remove_watermark": "Logo entfernen"
 }

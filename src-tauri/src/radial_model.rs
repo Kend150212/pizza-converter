@@ -119,6 +119,7 @@ fn build_groups() -> Vec<Group> {
                 f("webm", false, false),
                 f("gif", false, false),
                 f("smart_compress", true, false),
+                f("remove_watermark", true, false),
                 f("clean_privacy", true, false),
             ],
         },
@@ -235,7 +236,7 @@ pub fn supported_targets(input: String) -> Vec<String> {
     if convertx_engine::is_av_ext(&e) {
         return s(&[
             "mp3", "wav", "flac", "ogg", "m4a", "mp4", "mkv", "webm", "gif",
-            "smart_compress", "cmp_10mb", "cmp_25mb", "cmp_50mb", "cmp_half", "clean_privacy",
+            "smart_compress", "cmp_10mb", "cmp_25mb", "cmp_50mb", "cmp_half", "remove_watermark", "clean_privacy",
             "ai_studio", "ai_shorts", "ai_summary", "ai_compilation", "ai_clean_um",
             "ai_subtitles", "to_srt", "to_vtt", "to_ass", "to_transcript",
             "ai_burn_captions", "cap_beasty", "cap_popline", "cap_deep_diver", "cap_one_punch", "cap_glow", "cap_roleplay",
