@@ -181,7 +181,7 @@ const FCOL = {
   xlsx: '#2fd08c', csv: '#5eead4', json: '#ffb020', xml: '#7a86ff', yaml: '#ff7ab8',
   to_docx: '#5b9dff', to_xlsx: '#2fd08c', to_txt: '#8a94a8', to_md: '#38bdf8', to_png: '#2fd08c', compress: '#ffb020', split: '#9a7bff', merge: '#2dd4bf', protect: '#f43f5e', unlock: '#10b981', md: '#38bdf8',
   mp3: '#ff7ab8', wav: '#3fd2ff', flac: '#ffb020', ogg: '#2fd08c', m4a: '#9a7bff', mp4: '#5b9dff', mkv: '#ff6b8a', webm: '#2dd4bf',
-  ai_studio: '#fbbf24', ai_shorts: '#f43f5e', ai_summary: '#38bdf8', ai_compilation: '#a855f7', ai_clean_um: '#10b981', ai_auto_build: '#f97316', ai_back: '#94a3b8',
+  ai_studio: '#fbbf24', ai_shorts: '#f43f5e', ai_full_parts: '#0ea5e9', ai_summary: '#38bdf8', ai_compilation: '#a855f7', ai_clean_um: '#10b981', ai_auto_build: '#f97316', ai_back: '#94a3b8',
   merge_video: '#2dd4bf', ai_subtitles: '#38bdf8', to_srt: '#38bdf8', to_vtt: '#2fd08c', to_ass: '#f43f5e', to_transcript: '#ffb020',
   srt: '#38bdf8', vtt: '#2fd08c', ass: '#f43f5e', sub_translate: '#a855f7', sub_to_voice: '#10b981', sub_en: '#5b9dff', sub_vi: '#f43f5e', sub_zh: '#ffb020', sub_ja: '#ff7ab8', sub_ko: '#3fd2ff', sub_es: '#2fd08c', sub_fr: '#9a7bff', sub_custom: '#fbbf24',
   ai_burn_captions: '#f59e0b', auto_montage: '#ec4899', cap_beasty: '#fbbf24', cap_roleplay: '#ef4444', cap_popline: '#a855f7', cap_deep_diver: '#38bdf8', cap_one_punch: '#f43f5e', cap_glow: '#2dd4bf',
@@ -230,7 +230,7 @@ const PROV_SHORT_LABELS = {
 };
 const SLICE_TO_CLOUDAI_FEAT = {
   ai_review: 'ai_review', rev_pin_1: 'ai_review', rev_pin_2: 'ai_review', rev_pin_3: 'ai_review', rev_pin_4: 'ai_review', rev_pin_5: 'ai_review', rev_custom: 'ai_review',
-  ai_studio: 'ai_highlight', ai_shorts: 'ai_highlight', ai_summary: 'ai_highlight', ai_compilation: 'ai_highlight', ai_clean_um: 'ai_highlight', ai_auto_build: 'ai_highlight',
+  ai_studio: 'ai_highlight', ai_shorts: 'ai_highlight', ai_full_parts: 'ai_highlight', ai_summary: 'ai_highlight', ai_compilation: 'ai_highlight', ai_clean_um: 'ai_highlight', ai_auto_build: 'ai_highlight',
   auto_montage: 'auto_montage',
   ai_subtitles: 'sub_translate', to_srt: 'sub_translate', to_vtt: 'sub_translate', to_ass: 'sub_translate', to_transcript: 'sub_translate', sub_translate: 'sub_translate', sub_en: 'sub_translate', sub_vi: 'sub_translate', sub_zh: 'sub_translate', sub_ja: 'sub_translate', sub_ko: 'sub_translate', sub_es: 'sub_translate', sub_fr: 'sub_translate', sub_custom: 'sub_translate',
   ai_dubbing: 'ai_dubbing', dub_vi: 'ai_dubbing', dub_en: 'ai_dubbing', dub_zh: 'ai_dubbing', dub_ja: 'ai_dubbing', dub_ko: 'ai_dubbing', dub_es: 'ai_dubbing', dub_fr: 'ai_dubbing', dub_custom: 'ai_dubbing',
@@ -407,6 +407,7 @@ function fmtName(fmt) {
   if (id === 'ai_summary') return t('fmt_ai_summary') || 'AI Summary';
   if (id === 'ai_compilation') return t('fmt_ai_compilation') || 'Best Moments';
   if (id === 'ai_clean_um') return t('fmt_ai_clean_um') || 'Clean Speech';
+  if (id === 'ai_full_parts') return t('fmt_ai_full_parts') || 'Full Parts';
   if (id === 'ai_auto_build') return t('fmt_ai_auto_build') || 'Auto Build';
   if (id === 'ai_back') return t('fmt_ai_back') || '← Back';
   if (id === 'merge_video') return t('fmt_merge_video') || 'Merge Video';
@@ -963,7 +964,7 @@ function showProTooltip(fmt, label) {
   tooltipEl.classList.remove('hidden');
 }
 function showSizeTooltip(fmt, label) {
-  const isOp = (['vector_svg', 'seo_alt', 'design_open_tpl_ring', 'design_cutout_png', 'design_watermark', 'design_iconize', 'design_barcode', 'barcode_pdf', 'bc_only_png', 'bc_with_photo', 'bc_stamp_photo', 'bc_sheet_a4', 'bc_custom_input', 'design_rename', 'ai_upscale', 'upscale_2x', 'upscale_4x', 'compress', 'split', 'merge', 'merge_video', 'merge_img_pdf', 'cmp_img_web', 'cmp_img_200kb', 'cmp_img_500kb', 'cmp_img_1mb', 'cmp_img_auto', 'smart_compress', 'cmp_10mb', 'cmp_25mb', 'cmp_50mb', 'cmp_half', 'ocr_text', 'doc_to_mp3', 'clean_privacy', 'remove_watermark', 'cloud_pc_to_phone', 'cloud_phone_drop', 'ai_studio', 'ai_shorts', 'ai_summary', 'ai_compilation', 'ai_clean_um', 'ai_auto_build', 'ai_review', 'rev_pin_1', 'rev_pin_2', 'rev_pin_3', 'rev_pin_4', 'rev_pin_5', 'rev_custom', 'ai_subtitles', 'to_srt', 'to_vtt', 'to_ass', 'to_transcript', 'sub_translate', 'sub_to_voice', 'sub_en', 'sub_vi', 'sub_zh', 'sub_ja', 'sub_ko', 'sub_es', 'sub_fr', 'sub_custom', 'ai_burn_captions', 'auto_montage', 'cap_beasty', 'cap_roleplay', 'cap_popline', 'cap_deep_diver', 'cap_one_punch', 'cap_glow', 'ai_dubbing', 'dub_vi', 'dub_en', 'dub_zh', 'dub_ja', 'dub_ko', 'dub_es', 'dub_fr', 'dub_custom', 'dub_style_default', 'dub_style_beasty', 'dub_style_roleplay', 'dub_style_popline', 'dub_style_deep_diver', 'dub_style_one_punch', 'dub_style_glow', 'dub_style_none', 'ai_audiogram', 'ag_daily_cafe', 'ag_vinyl_vibes', 'ag_after_dark', 'ag_studio_pulse', 'ag_sunset_drive', 'ag_neon_city', 'ag_forest_calm', 'ag_ocean_wave', 'ag_golden_hour', 'ag_retro_radio', 'ag_stage_live', 'ag_news_desk', 'ag_storybook_kids', 'ag_chefs_table', 'ai_back', 'dub_clone_add_new', 'spk_clone_add_new'].includes(fmt.id) || fmt.id.startsWith('tpl_') || fmt.id.startsWith('dub_vc_') || fmt.id.startsWith('rev_vc_') || fmt.id.startsWith('dub_clone_') || fmt.id.startsWith('spk_vc_') || fmt.id.startsWith('spk_clone_'));
+  const isOp = (['vector_svg', 'seo_alt', 'design_open_tpl_ring', 'design_cutout_png', 'design_watermark', 'design_iconize', 'design_barcode', 'barcode_pdf', 'bc_only_png', 'bc_with_photo', 'bc_stamp_photo', 'bc_sheet_a4', 'bc_custom_input', 'design_rename', 'ai_upscale', 'upscale_2x', 'upscale_4x', 'compress', 'split', 'merge', 'merge_video', 'merge_img_pdf', 'cmp_img_web', 'cmp_img_200kb', 'cmp_img_500kb', 'cmp_img_1mb', 'cmp_img_auto', 'smart_compress', 'cmp_10mb', 'cmp_25mb', 'cmp_50mb', 'cmp_half', 'ocr_text', 'doc_to_mp3', 'clean_privacy', 'remove_watermark', 'cloud_pc_to_phone', 'cloud_phone_drop', 'ai_studio', 'ai_shorts', 'ai_full_parts', 'ai_summary', 'ai_compilation', 'ai_clean_um', 'ai_auto_build', 'ai_review', 'rev_pin_1', 'rev_pin_2', 'rev_pin_3', 'rev_pin_4', 'rev_pin_5', 'rev_custom', 'ai_subtitles', 'to_srt', 'to_vtt', 'to_ass', 'to_transcript', 'sub_translate', 'sub_to_voice', 'sub_en', 'sub_vi', 'sub_zh', 'sub_ja', 'sub_ko', 'sub_es', 'sub_fr', 'sub_custom', 'ai_burn_captions', 'auto_montage', 'cap_beasty', 'cap_roleplay', 'cap_popline', 'cap_deep_diver', 'cap_one_punch', 'cap_glow', 'ai_dubbing', 'dub_vi', 'dub_en', 'dub_zh', 'dub_ja', 'dub_ko', 'dub_es', 'dub_fr', 'dub_custom', 'dub_style_default', 'dub_style_beasty', 'dub_style_roleplay', 'dub_style_popline', 'dub_style_deep_diver', 'dub_style_one_punch', 'dub_style_glow', 'dub_style_none', 'ai_audiogram', 'ag_daily_cafe', 'ag_vinyl_vibes', 'ag_after_dark', 'ag_studio_pulse', 'ag_sunset_drive', 'ag_neon_city', 'ag_forest_calm', 'ag_ocean_wave', 'ag_golden_hour', 'ag_retro_radio', 'ag_stage_live', 'ag_news_desk', 'ag_storybook_kids', 'ag_chefs_table', 'ai_back', 'dub_clone_add_new', 'spk_clone_add_new'].includes(fmt.id) || fmt.id.startsWith('tpl_') || fmt.id.startsWith('dub_vc_') || fmt.id.startsWith('rev_vc_') || fmt.id.startsWith('dub_clone_') || fmt.id.startsWith('spk_vc_') || fmt.id.startsWith('spk_clone_'));
   const proTagHtml = needsPro(fmt) ? `<span class="tag pro">PRO</span>` : '';
   tooltipTitle(`<span>${label}</span>${proTagHtml}${isOp ? '' : `<span class="tag">${t('estimate_tag')}</span>`}`);
   const sizeEl = $('tooltip-size'), deltaEl = $('tooltip-delta'), textEl = $('tooltip-text');
@@ -2269,6 +2270,7 @@ async function openAiRing2(mode = 'ai_studio') {
     id: 'av',
     formats: [
       { id: 'ai_shorts', pro: true, soon: false, hidden: false },
+      { id: 'ai_full_parts', pro: true, soon: false, hidden: false },
       { id: 'ai_summary', pro: true, soon: false, hidden: false },
       { id: 'ai_compilation', pro: true, soon: false, hidden: false },
       { id: 'ai_clean_um', pro: true, soon: false, hidden: false },

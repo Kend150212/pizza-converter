@@ -480,5 +480,6 @@
   "op_ag_retro_radio_desc": "木製ラジオと琥珀色の光、AI写真背景",
   "op_ag_stage_live_desc": "スポットライトとライブステージ、AI写真背景",
   "op_ag_storybook_kids_desc": "風船と虹の絵本スタイル、AI写真背景",
-  "fmt_remove_watermark": "ロゴ削除"
+  "fmt_remove_watermark": "ロゴ削除",
+  "fmt_ai_full_parts": "全編分割"
 }

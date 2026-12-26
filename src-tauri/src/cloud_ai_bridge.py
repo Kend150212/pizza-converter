@@ -1141,47 +1141,52 @@ def select_viral_highlights_cloud(
     if not cleaned_segs or not is_cloud_ai_usable(ai_cfg):
         return None
 
-    # Build full-coverage time-bucketed transcript blocks instead of destructive [::step] subsampling.
-    # For long videos (45-120 min), grouping segments into compact blocks preserves ~100% of spoken
-    # context while keeping the prompt fast and well within model limits.
-    target_blocks = 200
-    bucket_sec = max(12.0, min(45.0, float(total_dur) / float(target_blocks))) if total_dur > 0 else 20.0
-    compact_lines = []
-    cur_bucket_start = None
-    cur_bucket_end = 0.0
-    cur_texts = []
-    total_chars = 0
-    max_total_chars = 28000
+    # Build full-coverage time-bucketed transcript blocks covering 100% of the video.
+    # For long videos (e.g. 60-120 min), split blocks into multiple chunks so Cloud AI
+    # reads the ENTIRE episode from start to end instead of truncating at 28,000 chars.
+    def _build_blocks(segs_subset, dur_span):
+        target_blocks = 180
+        bucket_sec = max(10.0, min(40.0, float(dur_span) / float(target_blocks))) if dur_span > 0 else 20.0
+        blocks = []
+        c_start = None
+        c_end = 0.0
+        c_texts = []
+        for s in segs_subset:
+            txt = (s.get("text") or "").strip()
+            if not txt:
+                continue
+            ss = float(s.get("start", 0.0))
+            se = float(s.get("end", ss))
+            if c_start is None:
+                c_start, c_end, c_texts = ss, se, [txt]
+            elif (se - c_start) <= bucket_sec and len(" ".join(c_texts)) + len(txt) < 320:
+                c_end = max(c_end, se)
+                c_texts.append(txt)
+            else:
+                blocks.append((c_start, c_end, f"[{c_start:.1f}-{c_end:.1f}] {' '.join(c_texts)}"))
+                c_start, c_end, c_texts = ss, se, [txt]
+        if c_texts and c_start is not None:
+            blocks.append((c_start, c_end, f"[{c_start:.1f}-{c_end:.1f}] {' '.join(c_texts)}"))
+        return blocks
 
-    for s in cleaned_segs:
-        txt = (s.get("text") or "").strip()
-        if not txt:
-            continue
-        ss = float(s.get("start", 0.0))
-        se = float(s.get("end", ss))
-        if cur_bucket_start is None:
-            cur_bucket_start = ss
-            cur_bucket_end = se
-            cur_texts = [txt]
-        elif (se - cur_bucket_start) <= bucket_sec and len(" ".join(cur_texts)) + len(txt) < 320:
-            cur_bucket_end = max(cur_bucket_end, se)
-            cur_texts.append(txt)
-        else:
-            line = f"[{cur_bucket_start:.1f}-{cur_bucket_end:.1f}] {' '.join(cur_texts)}"
-            if total_chars + len(line) > max_total_chars:
-                break
-            compact_lines.append(line)
-            total_chars += len(line) + 1
-            cur_bucket_start = ss
-            cur_bucket_end = se
-            cur_texts = [txt]
-
-    if cur_texts and cur_bucket_start is not None and total_chars < max_total_chars:
-        line = f"[{cur_bucket_start:.1f}-{cur_bucket_end:.1f}] {' '.join(cur_texts)}"
-        compact_lines.append(line)
-
-    if len(compact_lines) < 3:
+    all_blocks = _build_blocks(cleaned_segs, total_dur)
+    if len(all_blocks) < 3:
         return None
+
+    # Split into chunks <= max_chunk_chars so 100% of the episode is sent to Cloud AI
+    max_chunk_chars = 22000
+    chunks = []
+    cur_lines = []
+    cur_chars = 0
+    for bs, be, line in all_blocks:
+        if cur_lines and cur_chars + len(line) + 1 > max_chunk_chars:
+            chunks.append(cur_lines)
+            cur_lines = []
+            cur_chars = 0
+        cur_lines.append((bs, be, line))
+        cur_chars += len(line) + 1
+    if cur_lines:
+        chunks.append(cur_lines)
 
     if clip_dur_cfg == "long_3m":
         min_d, max_d = 120.0, 200.0
@@ -1194,29 +1199,44 @@ def select_viral_highlights_cloud(
     else:
         min_d, max_d = max(16.0, min(30.0, total_dur * 0.2)), min(75.0, max(35.0, total_dur * 0.5))
 
-    want_n = 1 if mode in ("ai_summary", "ai_compilation") else max(1, min(15, int(max_clips or 3)))
+    want_n = 1 if mode in ("ai_summary", "ai_compilation") else max(1, min(40, int(max_clips or 3)))
     min_valid_dur = max(8.0, min(12.0, total_dur * 0.12))
 
     sys_prompt = (
         "You are an expert Viral Short-Form Editor (YouTube Shorts, TikTok, Reels). "
-        "Select non-overlapping, self-contained story highlights spread across the ENTIRE video timeline. "
-        "Each clip MUST open on a strong hook and end on a complete thought/payoff. "
-        f"You MUST return exactly {want_n} distinct, non-overlapping clips when the video is long enough."
-    )
-    user_prompt = (
-        f"Total Video Duration: {total_dur:.1f}s | Mode: {mode} | Exact Clips Required: {want_n} | Target Clip Span: {min_d:.0f}s–{max_d:.0f}s\n\n"
-        f"Full Time-Indexed Transcript:\n" + "\n".join(compact_lines) + "\n\n"
-        "Rules:\n"
-        f"- Return EXACTLY {want_n} clips covering different parts of the video (beginning, middle, end).\n"
-        "- No two clips may overlap.\n"
-        "- Prefer complete thoughts and clear topic changes.\n\n"
-        "Return JSON:\n"
-        '{"clips": [{"start": 12.4, "end": 64.8, "tag": "Short_Slug_2_To_4_Words"}]}'
+        "Select non-overlapping, self-contained story highlights spread across the ENTIRE transcript segment given. "
+        "Each clip MUST open on a strong hook and end on a complete thought/payoff."
     )
 
-    res = call_llm_json(ai_cfg, system=sys_prompt, prompt=user_prompt, max_tokens=4096, temperature=0.25, timeout=110)
-    raw_clips = res.get("clips") if isinstance(res, dict) else (res if isinstance(res, list) else None)
-    if not isinstance(raw_clips, list) or not raw_clips:
+    raw_clips_all = []
+    n_chunks = len(chunks)
+    # Allocate clips proportionally across chunks so start, middle, and end are all covered
+    per_chunk_quota = []
+    base_q = max(1, want_n // n_chunks)
+    rem_q = max(0, want_n - base_q * n_chunks) if want_n >= n_chunks else 0
+    for ci in range(n_chunks):
+        q = base_q + (1 if ci < rem_q else 0)
+        per_chunk_quota.append(q)
+
+    for ci, ch in enumerate(chunks):
+        ch_start, ch_end = ch[0][0], ch[-1][1]
+        ask_n = per_chunk_quota[ci] if mode == "ai_shorts" else 1
+        user_prompt = (
+            f"Video Section {ci + 1}/{n_chunks} ({ch_start:.1f}s–{ch_end:.1f}s of {total_dur:.1f}s total) | "
+            f"Mode: {mode} | Clips Needed From This Section: {ask_n} | Target Clip Span: {min_d:.0f}s–{max_d:.0f}s\n\n"
+            f"Time-Indexed Transcript:\n" + "\n".join(x[2] for x in ch) + "\n\n"
+            "Rules:\n"
+            f"- Return EXACTLY {ask_n} non-overlapping clips inside {ch_start:.1f}s–{ch_end:.1f}s.\n"
+            "- Prefer complete thoughts and clear topic changes.\n\n"
+            "Return JSON:\n"
+            '{"clips": [{"start": 12.4, "end": 64.8, "tag": "Short_Slug_2_To_4_Words"}]}'
+        )
+        res = call_llm_json(ai_cfg, system=sys_prompt, prompt=user_prompt, max_tokens=4096, temperature=0.25, timeout=110)
+        raw_c = res.get("clips") if isinstance(res, dict) else (res if isinstance(res, list) else None)
+        if isinstance(raw_c, list):
+            raw_clips_all.extend(raw_c)
+
+    if not raw_clips_all:
         return None
 
     selected_groups = []
@@ -1224,7 +1244,7 @@ def select_viral_highlights_cloud(
     used_tags = set()
 
     # Validate, snap to exact segment edges, and deduplicate BEFORE capping to `want_n`
-    for item in raw_clips:
+    for item in raw_clips_all:
         if len(selected_groups) >= want_n:
             break
         if not isinstance(item, dict):

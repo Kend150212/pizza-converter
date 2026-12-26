@@ -480,5 +480,6 @@
   "op_ag_retro_radio_desc": "따뜻한 우드 라디오와 호박빛 조명, AI 사진 배경",
   "op_ag_stage_live_desc": "스포트라이트와 라이브 무대, AI 사진 배경",
   "op_ag_storybook_kids_desc": "풍선과 무지개 동화책 스타일, AI 사진 배경",
-  "fmt_remove_watermark": "로고 제거"
+  "fmt_remove_watermark": "로고 제거",
+  "fmt_ai_full_parts": "전체 분할"
 }

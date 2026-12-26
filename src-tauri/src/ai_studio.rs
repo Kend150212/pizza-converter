@@ -519,6 +519,7 @@ pub fn run_ai_video_studio(
 
     let suffix = match mode {
         "ai_shorts" => "short_01",
+        "ai_full_parts" => "part_01",
         "ai_summary" => "summary_highlight",
         "ai_compilation" => "best_highlight",
         "ai_clean_um" => "clean_speech",

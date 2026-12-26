@@ -596,23 +596,70 @@ def select_clips_by_mode(segments, rms_profile, total_dur, mode, clean_fillers, 
     if mode == "ai_clean_um":
         return [("Clean", merge_close_intervals(cleaned, max_gap=0.85))]
 
+    if mode == "ai_full_parts":
+        # Full 100% sequential episode split (Part_01 .. Part_N) with zero missed seconds,
+        # snapping split boundaries to the nearest sentence end when possible.
+        if clip_dur_cfg == "long_3m":
+            part_dur = 180.0
+        elif clip_dur_cfg == "med_90":
+            part_dur = 90.0
+        elif clip_dur_cfg == "short_60":
+            part_dur = 60.0
+        else:
+            part_dur = 120.0
+
+        # Clamp if total video is shorter than a single part
+        if total_dur <= part_dur * 1.15:
+            return [("Part", [{"start": 0.0, "end": float(total_dur), "words": [w for s in cleaned for w in s.get("words", [])], "text": ""}])]
+
+        tol = max(10.0, part_dur * 0.20)
+        cuts = [0.0]
+        cur = 0.0
+        while cur + part_dur * 1.15 < total_dur:
+            target_t = cur + part_dur
+            best_t = None
+            best_score = -1.0
+            for s in cleaned:
+                se = float(s["end"])
+                dist = abs(se - target_t)
+                if dist <= tol and se > cur + part_dur * 0.55 and se < total_dur - 12.0:
+                    ends_sent = s.get("text", "").strip().endswith((".", "?", "!"))
+                    sc = (1.5 if ends_sent else 1.0) * (1.0 - dist / (tol + 1.0))
+                    if sc > best_score:
+                        best_score = sc
+                        best_t = se
+            nxt = best_t if best_t is not None else min(total_dur, target_t)
+            cuts.append(round(nxt, 3))
+            cur = nxt
+        cuts.append(float(total_dur))
+
+        parts = []
+        for idx in range(len(cuts) - 1):
+            ps, pe = cuts[idx], cuts[idx + 1]
+            if pe - ps < 2.0:
+                continue
+            words_in_part = [
+                w for s in cleaned for w in s.get("words", [])
+                if float(w.get("end", 0.0)) > ps and float(w.get("start", 0.0)) < pe
+            ]
+            parts.append((f"Part", [{"start": ps, "end": pe, "words": words_in_part, "text": ""}]))
+        return parts or [("Part", [{"start": 0.0, "end": float(total_dur), "words": [], "text": ""}])]
+
     # Resolve target clip count upfront so Cloud AI and local fallback share the exact same target
+    def _auto_clip_count(dur_sec):
+        if dur_sec >= 600:
+            return max(6, min(30, int(round(dur_sec / 210.0))))
+        if dur_sec >= 240:
+            return 5
+        return 3
+
     try:
         if str(clip_count_cfg).strip().isdigit():
-            resolved_max_clips = max(1, min(15, int(str(clip_count_cfg).strip())))
+            resolved_max_clips = max(1, min(40, int(str(clip_count_cfg).strip())))
         else:
             raise ValueError()
     except Exception:
-        if total_dur >= 1800:
-            resolved_max_clips = 10
-        elif total_dur >= 1080:
-            resolved_max_clips = 8
-        elif total_dur >= 600:
-            resolved_max_clips = 6
-        elif total_dur >= 240:
-            resolved_max_clips = 5
-        else:
-            resolved_max_clips = 3
+        resolved_max_clips = _auto_clip_count(total_dur)
 
     # Cloud AI Viral Story Arc & Hook Ranking (falls back / tops up seamlessly with local scorer)
     ai_seed_clips = []
@@ -697,23 +744,8 @@ def select_clips_by_mode(segments, rms_profile, total_dur, mode, clean_fillers, 
         return [("Compilation", merge_close_intervals(selected, max_gap=2.2))]
 
     if mode == "ai_shorts":
-        # 1. Resolve desired number of clips (`clip_count_cfg`: "auto" | "3" | "5" | "8" | "10" | "12")
-        try:
-            if str(clip_count_cfg).strip().isdigit():
-                max_clips = max(1, min(15, int(str(clip_count_cfg).strip())))
-            else:
-                raise ValueError()
-        except Exception:
-            if total_dur >= 1800:
-                max_clips = 10
-            elif total_dur >= 1080:
-                max_clips = 8
-            elif total_dur >= 600:
-                max_clips = 6
-            elif total_dur >= 240:
-                max_clips = 5
-            else:
-                max_clips = 3
+        # 1. Resolve desired number of clips (`clip_count_cfg`: "auto" | "3" .. "40")
+        max_clips = resolved_max_clips
 
         n = len(cleaned)
 
@@ -1873,7 +1905,7 @@ def main():
         segments, rms_profile, total_dur, mode, clean_fillers, clip_count_cfg, clip_dur_cfg, ai_cfg=ai_cfg
     )
 
-    if mode == "ai_shorts" and len(clip_groups) > 1:
+    if mode in ("ai_shorts", "ai_full_parts") and len(clip_groups) > 1:
         stem = os.path.splitext(os.path.basename(in_path))[0]
         # 2026-12-04 (1.0.8.6): shorten generated highlight paths (see
         # shorten_highlights_folder / highlight_clip_path). Over-long files

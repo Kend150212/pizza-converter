@@ -1219,7 +1219,7 @@ pub fn convert_any_cmd(
                                 "cmp_10mb" | "cmp_25mb" | "cmp_50mb" | "cmp_half" | "cmp_img_web" | "cmp_img_200kb" | "cmp_img_500kb" | "cmp_img_1mb" | "cmp_img_auto" => {
                                     compress_media_target(&app, item_path, target.as_str(), idx, total)?
                                 }
-                "ai_shorts" | "ai_summary" | "ai_compilation" | "ai_clean_um" => crate::ai_studio::run_ai_video_studio(&app, item_path, target.as_str())?,
+                "ai_shorts" | "ai_full_parts" | "ai_summary" | "ai_compilation" | "ai_clean_um" => crate::ai_studio::run_ai_video_studio(&app, item_path, target.as_str())?,
                 "to_srt" | "to_vtt" | "to_ass" | "to_transcript" | "srt" | "vtt" | "ass" | "sub_en" | "sub_vi" | "sub_zh" | "sub_ja" | "sub_ko" | "sub_es" | "sub_fr" | "sub_custom" => crate::ai_studio::run_ai_subtitle_task(&app, item_path, target.as_str())?,
                 "sub_to_voice" => crate::voice_studio::run_sub_to_voice_task(&app, item_path)?,
                 "cap_beasty" | "cap_popline" | "cap_deep_diver" | "cap_one_punch" | "cap_glow" | "cap_roleplay" => crate::ai_studio::run_ai_burn_captions(&app, item_path, target.as_str())?,
@@ -1507,7 +1507,7 @@ pub fn convert_any_cmd(
                 "cmp_10mb" | "cmp_25mb" | "cmp_50mb" | "cmp_half" | "cmp_img_web" | "cmp_img_200kb" | "cmp_img_500kb" | "cmp_img_1mb" | "cmp_img_auto" => {
                     compress_media_target(&app, item_path, target.as_str(), idx, total)?
                 }
-                "ai_shorts" | "ai_summary" | "ai_compilation" | "ai_clean_um" => crate::ai_studio::run_ai_video_studio(&app, item_path, target.as_str())?,
+                "ai_shorts" | "ai_full_parts" | "ai_summary" | "ai_compilation" | "ai_clean_um" => crate::ai_studio::run_ai_video_studio(&app, item_path, target.as_str())?,
                 "to_srt" | "to_vtt" | "to_ass" | "to_transcript" | "srt" | "vtt" | "ass" | "sub_en" | "sub_vi" | "sub_zh" | "sub_ja" | "sub_ko" | "sub_es" | "sub_fr" | "sub_custom" => crate::ai_studio::run_ai_subtitle_task(&app, item_path, target.as_str())?,
                 "sub_to_voice" => crate::voice_studio::run_sub_to_voice_task(&app, item_path)?,
                 "cap_beasty" | "cap_popline" | "cap_deep_diver" | "cap_one_punch" | "cap_glow" | "cap_roleplay" => crate::ai_studio::run_ai_burn_captions(&app, item_path, target.as_str())?,
