@@ -1141,13 +1141,45 @@ def select_viral_highlights_cloud(
     if not cleaned_segs or not is_cloud_ai_usable(ai_cfg):
         return None
 
-    # Condense transcript into ~150 lines max for fast whole-video reasoning
-    step = max(1, len(cleaned_segs) // 160)
-    compact_lines = [
-        f"[{s['start']:.1f}-{s['end']:.1f}] {s.get('text', '')}"
-        for s in cleaned_segs[::step]
-        if (s.get("text") or "").strip()
-    ]
+    # Build full-coverage time-bucketed transcript blocks instead of destructive [::step] subsampling.
+    # For long videos (45-120 min), grouping segments into compact blocks preserves ~100% of spoken
+    # context while keeping the prompt fast and well within model limits.
+    target_blocks = 200
+    bucket_sec = max(12.0, min(45.0, float(total_dur) / float(target_blocks))) if total_dur > 0 else 20.0
+    compact_lines = []
+    cur_bucket_start = None
+    cur_bucket_end = 0.0
+    cur_texts = []
+    total_chars = 0
+    max_total_chars = 28000
+
+    for s in cleaned_segs:
+        txt = (s.get("text") or "").strip()
+        if not txt:
+            continue
+        ss = float(s.get("start", 0.0))
+        se = float(s.get("end", ss))
+        if cur_bucket_start is None:
+            cur_bucket_start = ss
+            cur_bucket_end = se
+            cur_texts = [txt]
+        elif (se - cur_bucket_start) <= bucket_sec and len(" ".join(cur_texts)) + len(txt) < 320:
+            cur_bucket_end = max(cur_bucket_end, se)
+            cur_texts.append(txt)
+        else:
+            line = f"[{cur_bucket_start:.1f}-{cur_bucket_end:.1f}] {' '.join(cur_texts)}"
+            if total_chars + len(line) > max_total_chars:
+                break
+            compact_lines.append(line)
+            total_chars += len(line) + 1
+            cur_bucket_start = ss
+            cur_bucket_end = se
+            cur_texts = [txt]
+
+    if cur_texts and cur_bucket_start is not None and total_chars < max_total_chars:
+        line = f"[{cur_bucket_start:.1f}-{cur_bucket_end:.1f}] {' '.join(cur_texts)}"
+        compact_lines.append(line)
+
     if len(compact_lines) < 3:
         return None
 
@@ -1163,25 +1195,38 @@ def select_viral_highlights_cloud(
         min_d, max_d = max(16.0, min(30.0, total_dur * 0.2)), min(75.0, max(35.0, total_dur * 0.5))
 
     want_n = 1 if mode in ("ai_summary", "ai_compilation") else max(1, min(15, int(max_clips or 3)))
+    min_valid_dur = max(8.0, min(12.0, total_dur * 0.12))
 
     sys_prompt = (
         "You are an expert Viral Short-Form Editor (YouTube Shorts, TikTok, Reels). "
-        "Select non-overlapping, self-contained story highlights from the timestamped transcript that open with a strong hook and end on a complete thought/payoff."
+        "Select non-overlapping, self-contained story highlights spread across the ENTIRE video timeline. "
+        "Each clip MUST open on a strong hook and end on a complete thought/payoff. "
+        f"You MUST return exactly {want_n} distinct, non-overlapping clips when the video is long enough."
     )
     user_prompt = (
-        f"Total Video Duration: {total_dur:.1f}s | Mode: {mode} | Clips Needed: {want_n} | Target Clip Span: {min_d:.0f}s–{max_d:.0f}s\n\n"
-        f"Timestamped Transcript:\n" + "\n".join(compact_lines[:160]) + "\n\n"
+        f"Total Video Duration: {total_dur:.1f}s | Mode: {mode} | Exact Clips Required: {want_n} | Target Clip Span: {min_d:.0f}s–{max_d:.0f}s\n\n"
+        f"Full Time-Indexed Transcript:\n" + "\n".join(compact_lines) + "\n\n"
+        "Rules:\n"
+        f"- Return EXACTLY {want_n} clips covering different parts of the video (beginning, middle, end).\n"
+        "- No two clips may overlap.\n"
+        "- Prefer complete thoughts and clear topic changes.\n\n"
         "Return JSON:\n"
         '{"clips": [{"start": 12.4, "end": 64.8, "tag": "Short_Slug_2_To_4_Words"}]}'
     )
 
-    res = call_llm_json(ai_cfg, system=sys_prompt, prompt=user_prompt, max_tokens=2048, temperature=0.25, timeout=90)
+    res = call_llm_json(ai_cfg, system=sys_prompt, prompt=user_prompt, max_tokens=4096, temperature=0.25, timeout=110)
     raw_clips = res.get("clips") if isinstance(res, dict) else (res if isinstance(res, list) else None)
     if not isinstance(raw_clips, list) or not raw_clips:
         return None
 
     selected_groups = []
-    for item in raw_clips[:want_n]:
+    chosen_spans = []
+    used_tags = set()
+
+    # Validate, snap to exact segment edges, and deduplicate BEFORE capping to `want_n`
+    for item in raw_clips:
+        if len(selected_groups) >= want_n:
+            break
         if not isinstance(item, dict):
             continue
         try:
@@ -1189,7 +1234,7 @@ def select_viral_highlights_cloud(
             ce = min(float(total_dur), float(item.get("end", 0.0)))
         except Exception:
             continue
-        if ce - cs < 10.0:
+        if ce - cs < min_valid_dur:
             continue
         matched = [
             dict(s, words=list(s.get("words", [])))
@@ -1198,10 +1243,38 @@ def select_viral_highlights_cloud(
         ]
         if not matched:
             continue
-        raw_tag = re.sub(r"[^A-Za-z0-9_]+", "_", str(item.get("tag") or "Highlight")).strip("_")[:28]
-        selected_groups.append((raw_tag or "Highlight", matched))
+        snap_s = float(matched[0]["start"])
+        snap_e = float(matched[-1]["end"])
+        if snap_e - snap_s < min_valid_dur:
+            continue
 
-    return selected_groups if selected_groups else None
+        # Reject overlapping duplicates (>25% overlap with shorter clip)
+        is_dup = False
+        for ex_s, ex_e in chosen_spans:
+            ov = min(snap_e, ex_e) - max(snap_s, ex_s)
+            if ov > 0:
+                min_len = max(1.0, min(snap_e - snap_s, ex_e - ex_s))
+                if (ov / min_len) > 0.25:
+                    is_dup = True
+                    break
+        if is_dup:
+            continue
+
+        raw_tag = re.sub(r"[^A-Za-z0-9_]+", "_", str(item.get("tag") or "Highlight")).strip("_")[:28] or "Highlight"
+        tag = raw_tag
+        suffix = 2
+        while tag.lower() in used_tags:
+            tag = f"{raw_tag[:24]}_{suffix}"
+            suffix += 1
+        used_tags.add(tag.lower())
+
+        chosen_spans.append((snap_s, snap_e))
+        selected_groups.append((tag, matched))
+
+    if not selected_groups:
+        return None
+    selected_groups.sort(key=lambda pair: float(pair[1][0]["start"]))
+    return selected_groups
 
 
 def sequence_montage_clips_cloud(clips_meta: list, story_arc: str, ai_cfg: dict):

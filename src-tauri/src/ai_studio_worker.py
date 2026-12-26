@@ -614,7 +614,8 @@ def select_clips_by_mode(segments, rms_profile, total_dur, mode, clean_fillers, 
         else:
             resolved_max_clips = 3
 
-    # Cloud AI Viral Story Arc & Hook Ranking (falls back seamlessly to local acoustic + TF-IDF scorer)
+    # Cloud AI Viral Story Arc & Hook Ranking (falls back / tops up seamlessly with local scorer)
+    ai_seed_clips = []
     if mode in ("ai_shorts", "ai_summary", "ai_compilation") and is_cloud_ai_usable(ai_cfg) and len(cleaned) >= 3:
         try:
             prov_name = (ai_cfg.get("provider") or "Cloud AI").upper()
@@ -630,7 +631,19 @@ def select_clips_by_mode(segments, rms_profile, total_dur, mode, clean_fillers, 
                 ]
                 merged_ai = [(t, g) for t, g in merged_ai if g]
                 if merged_ai:
-                    return merged_ai
+                    if mode != "ai_shorts" or len(merged_ai) >= resolved_max_clips:
+                        return merged_ai[:resolved_max_clips] if mode == "ai_shorts" else merged_ai
+                    # Cloud AI returned fewer clips than requested -> keep them and top up the rest locally!
+                    emit_prog(55, f"Cloud AI returned {len(merged_ai)}/{resolved_max_clips} clips — filling remaining slots...")
+                    for tag_lbl, grp_segs in merged_ai:
+                        ai_seed_clips.append({
+                            "tag": tag_lbl,
+                            "start": grp_segs[0]["start"],
+                            "end": grp_segs[-1]["end"],
+                            "mid": 0.5 * (grp_segs[0]["start"] + grp_segs[-1]["end"]),
+                            "score": 9.9,
+                            "segs": grp_segs,
+                        })
         except Exception as e:
             print(f"Cloud AI highlight selection fallback: {e}", file=sys.stderr)
 
@@ -778,48 +791,103 @@ def select_clips_by_mode(segments, rms_profile, total_dur, mode, clean_fillers, 
                             break
             return picked
 
-        chosen_clips = []
-        if clip_dur_cfg == "mix" and total_dur >= 270.0 and max_clips >= 3:
-            # Smart Mix: Generate BOTH viral Shorts (45-65s) AND Long Story Highlights (2-3 minutes / 120-180s)!
-            n_long = max(1, int(round(max_clips * 0.38)))
-            n_short = max(1, max_clips - n_long)
-            long_target = 155.0 if total_dur >= 720.0 else 120.0
-            long_min = 105.0 if total_dur >= 720.0 else 85.0
-            long_max = 205.0 if total_dur >= 720.0 else 155.0
-            long_wins = build_windows(long_target, long_min, long_max, 28.0, 2.8, "Long_2-3m")
-            short_wins = build_windows(54.0, 32.0, 78.0, 15.0, 2.3, "Short")
+        chosen_clips = list(ai_seed_clips)
+        needed_more = max(0, max_clips - len(chosen_clips))
 
-            picked_long = pick_spread_clips(long_wins, n_long, [], max(15.0, (total_dur / max(1, n_long)) * 0.30))
-            picked_short = pick_spread_clips(short_wins, n_short, picked_long, max(12.0, (total_dur / max(1, max_clips)) * 0.28))
-            chosen_clips = picked_long + picked_short
-            if len(chosen_clips) < max_clips and short_wins:
-                extra = pick_spread_clips(short_wins, max_clips - len(chosen_clips), chosen_clips, 8.0)
-                chosen_clips.extend(extra)
-        else:
-            if clip_dur_cfg == "long_3m":
-                clip_target, min_clip_dur, max_clip_span, pause_brk, m_gap, tag_lbl = 175.0, 125.0, 220.0, 30.0, 3.0, "Long_3m"
-            elif clip_dur_cfg == "long_2m":
-                clip_target, min_clip_dur, max_clip_span, pause_brk, m_gap, tag_lbl = 125.0, 88.0, 160.0, 25.0, 2.8, "Long_2m"
-            elif clip_dur_cfg == "med_90":
-                clip_target, min_clip_dur, max_clip_span, pause_brk, m_gap, tag_lbl = 80.0, 54.0, 110.0, 18.0, 2.5, "Med_90s"
+        if needed_more > 0:
+            if clip_dur_cfg == "mix" and total_dur >= 270.0 and max_clips >= 3 and not ai_seed_clips:
+                # Smart Mix: Generate BOTH viral Shorts (45-65s) AND Long Story Highlights (2-3 minutes / 120-180s)!
+                n_long = max(1, int(round(max_clips * 0.38)))
+                n_short = max(1, max_clips - n_long)
+                long_target = 155.0 if total_dur >= 720.0 else 120.0
+                long_min = 105.0 if total_dur >= 720.0 else 85.0
+                long_max = 205.0 if total_dur >= 720.0 else 155.0
+                long_wins = build_windows(long_target, long_min, long_max, 28.0, 2.8, "Long_2-3m")
+                short_wins = build_windows(54.0, 32.0, 78.0, 15.0, 2.3, "Short")
+
+                picked_long = pick_spread_clips(long_wins, n_long, chosen_clips, max(15.0, (total_dur / max(1, n_long)) * 0.30))
+                chosen_clips.extend(picked_long)
+                picked_short = pick_spread_clips(short_wins, n_short, chosen_clips, max(12.0, (total_dur / max(1, max_clips)) * 0.28))
+                chosen_clips.extend(picked_short)
+                if len(chosen_clips) < max_clips and short_wins:
+                    extra = pick_spread_clips(short_wins, max_clips - len(chosen_clips), chosen_clips, 6.0)
+                    chosen_clips.extend(extra)
             else:
-                # "short_60" or fallback on very short videos
-                clip_target = 54.0 if total_dur >= 240 else max(22.0, min(48.0, total_dur * 0.28))
-                min_clip_dur = max(16.0, clip_target * 0.62)
-                max_clip_span = clip_target * 1.45
-                pause_brk, m_gap, tag_lbl = 15.0, 2.3, "Short"
+                if clip_dur_cfg == "long_3m":
+                    clip_target, min_clip_dur, max_clip_span, pause_brk, m_gap, tag_lbl = 175.0, 125.0, 220.0, 30.0, 3.0, "Long_3m"
+                elif clip_dur_cfg == "long_2m":
+                    clip_target, min_clip_dur, max_clip_span, pause_brk, m_gap, tag_lbl = 125.0, 88.0, 160.0, 25.0, 2.8, "Long_2m"
+                elif clip_dur_cfg == "med_90":
+                    clip_target, min_clip_dur, max_clip_span, pause_brk, m_gap, tag_lbl = 80.0, 54.0, 110.0, 18.0, 2.5, "Med_90s"
+                else:
+                    # "short_60", "mix" top-up, or fallback on very short videos
+                    clip_target = 54.0 if total_dur >= 240 else max(22.0, min(48.0, total_dur * 0.28))
+                    min_clip_dur = max(16.0, clip_target * 0.62)
+                    max_clip_span = clip_target * 1.45
+                    pause_brk, m_gap, tag_lbl = 15.0, 2.3, "Short"
 
-            windows = build_windows(clip_target, min_clip_dur, max_clip_span, pause_brk, m_gap, tag_lbl)
-            if not windows:
-                return [(tag_lbl, merge_close_intervals(cleaned[:12], max_gap=2.2))]
-            min_gap = max(14.0, (total_dur / float(max_clips)) * 0.36)
-            chosen_clips = pick_spread_clips(windows, max_clips, [], min_gap)
+                windows = build_windows(clip_target, min_clip_dur, max_clip_span, pause_brk, m_gap, tag_lbl)
+                min_gap = max(8.0, (total_dur / float(max_clips)) * 0.26)
+                if windows:
+                    picked = pick_spread_clips(windows, needed_more, chosen_clips, min_gap)
+                    chosen_clips.extend(picked)
+
+        # Tier 2: Relaxed window builder for sparse-speech / music-heavy / long-pause videos
+        if len(chosen_clips) < max_clips and total_dur >= 30.0:
+            relaxed_target = max(18.0, min(45.0, (total_dur / float(max_clips)) * 0.72))
+            relaxed_min = max(10.0, relaxed_target * 0.45)
+            relaxed_wins = build_windows(relaxed_target, relaxed_min, relaxed_target * 1.6, 45.0, 3.0, "Highlight")
+            if relaxed_wins:
+                extra = pick_spread_clips(relaxed_wins, max_clips - len(chosen_clips), chosen_clips, 3.0)
+                chosen_clips.extend(extra)
+
+        # Tier 3: Guaranteed energy-guided time-slice fill so requested count is honored whenever video duration allows
+        if len(chosen_clips) < max_clips and total_dur >= 15.0:
+            slice_len = max(12.0, min(50.0, (total_dur / float(max_clips)) * 0.85))
+            # Build candidate non-overlapping intervals filling open gaps
+            busy = sorted([(c["start"], c["end"]) for c in chosen_clips])
+            gaps = []
+            cursor = 0.0
+            for bs, be in busy:
+                if bs - cursor >= 10.0:
+                    gaps.append((cursor, bs))
+                cursor = max(cursor, be)
+            if total_dur - cursor >= 10.0:
+                gaps.append((cursor, total_dur))
+
+            cand_slices = []
+            for gs, ge in gaps:
+                g_dur = ge - gs
+                n_fit = max(1, int(g_dur // max(10.0, slice_len)))
+                step_g = g_dur / float(n_fit)
+                for k in range(n_fit):
+                    s0 = gs + k * step_g
+                    s1 = min(ge, s0 + min(slice_len, step_g - 0.5 if step_g > 11.0 else step_g))
+                    if s1 - s0 >= 8.0:
+                        matched_g = [dict(x) for x in cleaned if x["end"] > s0 and x["start"] < s1]
+                        if not matched_g:
+                            matched_g = [{"start": s0, "end": s1, "words": [], "text": ""}]
+                        avg_e = float(np.mean(rms_profile[int(s0):max(int(s0) + 1, int(s1))])) if len(rms_profile) > 0 else 0.0
+                        cand_slices.append({
+                            "tag": "Highlight",
+                            "start": matched_g[0]["start"],
+                            "end": matched_g[-1]["end"],
+                            "mid": 0.5 * (s0 + s1),
+                            "score": avg_e,
+                            "segs": merge_close_intervals(matched_g, max_gap=2.5),
+                        })
+            cand_slices.sort(key=lambda c: c["score"], reverse=True)
+            for cs_item in cand_slices:
+                if len(chosen_clips) >= max_clips:
+                    break
+                if all(cs_item["end"] + 1.0 <= c["start"] or cs_item["start"] >= c["end"] + 1.0 for c in chosen_clips):
+                    chosen_clips.append(cs_item)
 
         if not chosen_clips:
             return [("Highlight", merge_close_intervals(cleaned[:12], max_gap=2.2))]
 
         chosen_clips.sort(key=lambda c: c["start"])
-        return [(c.get("tag", "Highlight"), c["segs"]) for c in chosen_clips]
+        return [(c.get("tag", "Highlight"), c["segs"]) for c in chosen_clips[:max_clips]]
 
     return [("Highlight", merge_close_intervals(cleaned, max_gap=2.0))]
 
