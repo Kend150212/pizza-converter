@@ -1125,8 +1125,8 @@ centerEl.addEventListener('click', async (e) => {
       aiCfg.clean_fillers = !aiCfg.clean_fillers;
       invoke('set_ai_highlight_config', { cleanFillers: aiCfg.clean_fillers, clean_fillers: aiCfg.clean_fillers }).catch(() => { });
     } else if (kind === 'clip_count') {
-      const seq = ['auto', '3', '5', '8', '10', '12'];
-      aiCfg.clip_count = seq[(seq.indexOf(aiCfg.clip_count || 'auto') + 1) % seq.length];
+      const seq = ['auto', '3', '5', '8', '10', '15', '20', '25', '30', '40'];
+      aiCfg.clip_count = seq[(seq.indexOf(String(aiCfg.clip_count || 'auto')) + 1) % seq.length];
       invoke('set_ai_highlight_config', { clipCount: aiCfg.clip_count, clip_count: aiCfg.clip_count }).catch(() => { });
     } else if (kind === 'clip_duration') {
       const seq = ['mix', 'short_60', 'med_90', 'long_2m', 'long_3m'];
@@ -1662,29 +1662,27 @@ function renderAiRing2Center() {
   const thumbHtml = currentThumbUrl
     ? `<img class="ai-center-thumb-mini" src="${currentThumbUrl}" alt=""/>`
     : `<span style="font-size:11px;">✨</span>`;
-  const aspLabels = { '9:16': '🤖 9:16 Auto', '9:16_fit': '🖼️ 9:16 Fit', '9:16_crop': '🎯 9:16 Crop', '16:9': '🖥️ 16:9 Orig' };
-  const aspLabel = aspLabels[aiCfg.aspect || '9:16'] || '🤖 9:16 Auto';
-  const cntLabels = {
-    auto: '🎬 Clips: Auto',
-    '3': '🎬 Clips: 3 Videos',
-    '5': '🎬 Clips: 5 Videos',
-    '8': '🎬 Clips: 8 Videos',
-    '10': '🎬 Clips: 10 Videos',
-    '12': '🎬 Clips: 12 Videos',
-  };
-  const cntLabel = cntLabels[aiCfg.clip_count || 'auto'] || '🎬 Clips: Auto';
+  const aspLabels = { '9:16': '9:16 Auto', '9:16_fit': '9:16 Fit', '9:16_crop': '9:16 Crop', '16:9': '16:9 Orig' };
+  const aspLabel = aspLabels[aiCfg.aspect || '9:16'] || '9:16 Auto';
+  const estAutoClips = videoDurationSec >= 600
+    ? Math.max(6, Math.min(30, Math.round(videoDurationSec / 210)))
+    : (videoDurationSec >= 240 ? 5 : 3);
+  const curCnt = String(aiCfg.clip_count || 'auto');
+  const cntLabel = curCnt === 'auto'
+    ? (videoDurationSec > 0 ? `Clips: Auto (~${estAutoClips})` : 'Clips: Auto')
+    : `Clips: ${curCnt}`;
   const durLabels = {
-    mix: '⏱️ Mix (60s + 2-3m)',
-    short_60: '⏱️ Len: 30-60s Short',
-    med_90: '⏱️ Len: 60-90s Med',
-    long_2m: '⏱️ Len: ~2 Min Long',
-    long_3m: '⏱️ Len: ~3 Min Long',
+    mix: 'Mix (1–3m)',
+    short_60: 'Len: 30–60s',
+    med_90: 'Len: 60–90s',
+    long_2m: 'Len: ~2m',
+    long_3m: 'Len: ~3m',
   };
-  const durLabel = durLabels[aiCfg.clip_duration || 'mix'] || '⏱️ Mix (60s + 2-3m)';
+  const durLabel = durLabels[aiCfg.clip_duration || 'mix'] || 'Mix (1–3m)';
   const capOn = aiCfg.captions;
   iconEl.innerHTML =
     `<div class="ai-center-hub">` +
-    `<div class="ai-center-head">${thumbHtml}<span>AI STUDIO · ${videoDurationDisplay || 'PRO'}</span></div>` +
+    `<div class="ai-center-head">${thumbHtml}<span>${videoDurationDisplay || 'AI STUDIO'}</span></div>` +
     `<div class="ai-pill-list">` +
     `<button class="ai-pill-btn on" data-ai-toggle="clip_count">` +
     `<span>${cntLabel}</span>` +
