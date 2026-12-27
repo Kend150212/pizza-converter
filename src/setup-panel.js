@@ -1,17 +1,50 @@
 /* =========================================================================
    Pizza Converter — Unified AI Quick Setup Panel (Apple Studio Style)
-   Single clean popover for ALL complex multi-option AI Studio features:
+   Single clean popover for ALL complex multi-option features:
      - ai_studio         (AI Highlight: Smart Clips / Full Parts / Summary / Clean)
      - ai_dubbing        (AI Dubbing: Language / Voice / Clone / Tone / Visual Sub Styles)
      - ai_review         (AI Review: Language / Voice / Length / Aspect / Logo / Sub Style)
      - ai_burn_captions  (Burn Captions: Visual 6-Style Grid / Language / Size / Pos / Emoji)
-     - ai_audiogram      (Audiogram: Visual 14-Template Grid w/ AI photos / Aspect / Captions)
-     - ai_subtitles      (AI Subtitles: SRT/VTT/ASS/TXT / Translate / Bilingual)
+     - ai_subtitles      (AI Subtitles: SRT/VTT/ASS/TXT + Full 28+ AI Language Dropdown)
+     - ai_audiogram      (Audiogram: Exact 14 Settings Templates w/ AI photos / Aspect / Subs)
+     - barcode_studio    (Barcode & Label Studio: Format / Layout / Brand / Price / Custom SKU)
    Simple 1-click actions remain directly on the radial wheel.
    100% English UI by default (User Rule #5).
    ========================================================================= */
 
 (function () {
+  const WORLD_LANGS = [
+    { code: 'orig', name: 'Original (Auto-Detect Video Language)', target: '' },
+    { code: 'en', name: 'English', target: 'sub_en' },
+    { code: 'vi', name: 'Vietnamese', target: 'sub_vi' },
+    { code: 'zh-CN', name: 'Chinese — Simplified', target: 'sub_zh' },
+    { code: 'zh-TW', name: 'Chinese — Traditional', target: 'sub_custom' },
+    { code: 'ja', name: 'Japanese', target: 'sub_ja' },
+    { code: 'ko', name: 'Korean', target: 'sub_ko' },
+    { code: 'es', name: 'Spanish', target: 'sub_es' },
+    { code: 'fr', name: 'French', target: 'sub_fr' },
+    { code: 'de', name: 'German', target: 'sub_custom' },
+    { code: 'pt', name: 'Portuguese', target: 'sub_custom' },
+    { code: 'it', name: 'Italian', target: 'sub_custom' },
+    { code: 'ru', name: 'Russian', target: 'sub_custom' },
+    { code: 'th', name: 'Thai', target: 'sub_custom' },
+    { code: 'id', name: 'Indonesian', target: 'sub_custom' },
+    { code: 'ms', name: 'Malay', target: 'sub_custom' },
+    { code: 'tl', name: 'Filipino / Tagalog', target: 'sub_custom' },
+    { code: 'hi', name: 'Hindi', target: 'sub_custom' },
+    { code: 'ar', name: 'Arabic', target: 'sub_custom' },
+    { code: 'tr', name: 'Turkish', target: 'sub_custom' },
+    { code: 'nl', name: 'Dutch', target: 'sub_custom' },
+    { code: 'pl', name: 'Polish', target: 'sub_custom' },
+    { code: 'sv', name: 'Swedish', target: 'sub_custom' },
+    { code: 'uk', name: 'Ukrainian', target: 'sub_custom' },
+    { code: 'cs', name: 'Czech', target: 'sub_custom' },
+    { code: 'el', name: 'Greek', target: 'sub_custom' },
+    { code: 'he', name: 'Hebrew', target: 'sub_custom' },
+    { code: 'ro', name: 'Romanian', target: 'sub_custom' },
+    { code: 'hu', name: 'Hungarian', target: 'sub_custom' },
+  ];
+
   const DUB_LANGS = [
     { target: 'dub_vi', code: 'vi', label: 'Vietnamese' },
     { target: 'dub_en', code: 'en', label: 'English' },
@@ -46,7 +79,6 @@
     ],
   };
 
-  // Visual preview markup for all 6 signature caption styles
   const CAP_STYLES = [
     { id: 'beasty', label: 'Beasty', html: `<span>GO</span><span class="sp-hi-beasty">VIRAL</span>` },
     { id: 'roleplay', label: 'Roleplay', html: `<span class="sp-badge-role">HOST</span><span class="sp-hi-role">NOW</span>` },
@@ -56,52 +88,53 @@
     { id: 'glow', label: 'Glow', html: `<span class="sp-hi-glow">NEON</span>` },
   ];
 
-  // All 14 Audiogram templates (9 gradient + 5 bundled AI photo templates)
+  // All 14 Audiogram templates matching Settings exact names, icons, art & photo flags
   const AG_TEMPLATES = [
-    { id: 'daily_cafe', label: 'Daily Cafe', bg: 'linear-gradient(135deg,#78350f,#f59e0b)', photo: false },
-    { id: 'vinyl_vibes', label: 'Vinyl Vibes', bg: 'linear-gradient(135deg,#450a0a,#ef4444)', photo: false },
-    { id: 'after_dark', label: 'After Dark', bg: 'linear-gradient(135deg,#1e1b4b,#7c3aed)', photo: false },
-    { id: 'studio_pulse', label: 'Studio Pulse', bg: 'linear-gradient(135deg,#0f172a,#14b8a6)', photo: false },
-    { id: 'sunset_drive', label: 'Sunset Drive', bg: 'linear-gradient(135deg,#7c2d12,#f43f5e)', photo: false },
-    { id: 'neon_city', label: 'Neon City', bg: 'linear-gradient(135deg,#3b0764,#06b6d4)', photo: false },
-    { id: 'forest_calm', label: 'Forest Calm', bg: 'linear-gradient(135deg,#064e3b,#4ade80)', photo: false },
-    { id: 'ocean_wave', label: 'Ocean Wave', bg: 'linear-gradient(135deg,#0c4a6e,#38bdf8)', photo: false },
-    { id: 'golden_hour', label: 'Golden Hour', bg: 'linear-gradient(135deg,#713f12,#facc15)', photo: false },
-    { id: 'retro_radio', label: 'Retro Radio', bg: 'linear-gradient(135deg,#451a03,#b45309)', photo: true },
-    { id: 'stage_live', label: 'Stage Live', bg: 'linear-gradient(135deg,#2e1065,#a855f7)', photo: true },
-    { id: 'news_desk', label: 'News Desk', bg: 'linear-gradient(135deg,#7f1d1d,#dc2626)', photo: true },
-    { id: 'storybook_kids', label: 'Storybook', bg: 'linear-gradient(135deg,#831843,#ec4899)', photo: true },
-    { id: 'chefs_table', label: "Chef's Table", bg: 'linear-gradient(135deg,#431407,#ea580c)', photo: true },
+    { id: 'daily_cafe', label: 'Daily Cafe', icon: '☕', photo: false },
+    { id: 'vinyl_vibes', label: 'Vinyl Vibes', icon: '💿', photo: false },
+    { id: 'after_dark', label: 'After Dark', icon: '🌙', photo: false },
+    { id: 'studio_pulse', label: 'Studio Pulse', icon: '🎙️', photo: false },
+    { id: 'sunset_drive', label: 'Sunset Drive', icon: '🌇', photo: false },
+    { id: 'neon_city', label: 'Neon City', icon: '⚡', photo: false },
+    { id: 'forest_calm', label: 'Forest Calm', icon: '🌿', photo: false },
+    { id: 'ocean_wave', label: 'Ocean Wave', icon: '🌊', photo: false },
+    { id: 'golden_hour', label: 'Golden Hour', icon: '✨', photo: false },
+    { id: 'retro_radio', label: 'Retro Radio', icon: '📻', photo: true },
+    { id: 'stage_live', label: 'Stage Live', icon: '🎤', photo: true },
+    { id: 'news_desk', label: 'News Desk', icon: '📺', photo: true },
+    { id: 'storybook_kids', label: 'Storybook Kids', icon: '🌈', photo: true },
+    { id: 'chefs_table', label: "Chef's Table", icon: '👨‍🍳', photo: true },
   ];
 
   const agPhotoCache = {};
   let agPhotosLoading = false;
 
   const AUDIO_EXTS = ['mp3', 'wav', 'flac', 'ogg', 'm4a', 'aac', 'wma'];
-  const ALL_MODES = ['ai_studio', 'ai_dubbing', 'ai_review', 'ai_burn_captions', 'ai_subtitles', 'ai_audiogram'];
+  const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'avif', 'heic', 'heif', 'tiff', 'gif'];
+  const ALL_MODES = ['ai_studio', 'ai_dubbing', 'ai_review', 'ai_burn_captions', 'ai_subtitles', 'ai_audiogram', 'barcode_studio'];
 
   const state = {
     mode: 'ai_studio',
     remember: true,
 
-    hlMode: 'ai_shorts',      // ai_shorts | ai_full_parts | ai_summary | ai_clean_um
-    clipCount: 'auto',        // 'auto' or '1'..'40'
-    clipDur: 'mix',           // mix | short_60 | med_90 | long_2m | long_3m
-    aspect: '9:16',           // 9:16 | 9:16_fit | 9:16_crop | 16:9
+    hlMode: 'ai_shorts',
+    clipCount: 'auto',
+    clipDur: 'mix',
+    aspect: '9:16',
     captions: true,
     cleanFillers: true,
     capStyle: 'beasty',
 
     dubTarget: 'dub_vi',
     dubVoice: 'auto',
-    dubContext: 'auto',       // auto | cinema | vlog | news | documentary
-    dubCapStyle: 'beasty',    // none or style key
+    dubContext: 'auto',
+    dubCapStyle: 'beasty',
     dubReuseSidecar: false,
     dubSidecarInfo: null,
 
     revTarget: 'rev_pin_1',
     revVoice: 'auto',
-    revLength: 'auto_scale',  // auto_scale | short_90s | std_3m | deep_5m | full_10m
+    revLength: 'auto_scale',
     revGenre: 'auto',
     revAspect: '16:9',
     revCaptions: true,
@@ -109,17 +142,26 @@
     revLogo: true,
 
     bcStyle: 'beasty',
-    bcLang: 'orig',           // orig | en | vi | zh | ja | ko | es | fr
-    bcSize: 'medium',         // small | medium | large
-    bcPos: 'bottom',          // bottom | middle
+    bcLang: 'orig',
+    bcSize: 'medium',
+    bcPos: 'bottom',
     bcEmoji: true,
 
+    subFormat: 'srt',       // srt | vtt | ass | txt
+    subLangCode: 'orig',    // orig | en | vi | zh-CN | ...
+    subBilingual: false,
+
     agTemplate: 'daily_cafe',
-    agAspect: '1:1',          // 1:1 | 9:16 | 16:9
+    agAspect: '1:1',
     agCaptions: true,
 
-    subTarget: 'srt',         // srt | vtt | ass | txt | sub_en | sub_vi | ...
-    subBilingual: false,
+    bcdFormat: 'code128',   // code128 | ean13 | upca | code39 | ean8 | qr
+    bcdLayout: 'bc_with_photo', // bc_only_png | bc_with_photo | bc_stamp_photo | bc_sheet_a4
+    bcdBrand: '',
+    bcdPrice: '',
+    bcdCustomCode: '',
+    bcdShowBrand: true,
+    bcdShowPrice: true,
   };
 
   function panelEl() {
@@ -135,9 +177,16 @@
       .replace(/'/g, '&#39;');
   }
 
+  function getFileExt() {
+    return (getFileBaseName().split('.').pop() || '').toLowerCase();
+  }
+
   function isAudioFile() {
-    const ext = (getFileBaseName().split('.').pop() || '').toLowerCase();
-    return AUDIO_EXTS.includes(ext);
+    return AUDIO_EXTS.includes(getFileExt());
+  }
+
+  function isImageFile() {
+    return IMAGE_EXTS.includes(getFileExt());
   }
 
   function autoClipEstimate(durSec) {
@@ -190,6 +239,17 @@
     state.agCaptions = aiCfg.ag_captions !== false;
 
     state.subBilingual = !!aiCfg.sub_bilingual;
+
+    state.bcdFormat = aiCfg.bc_format || 'code128';
+    const rawBcLayout = String(aiCfg.bc_layout || 'with_photo').replace(/^bc_/, '');
+    state.bcdLayout = ['only_png', 'with_photo', 'stamp_photo', 'sheet_a4'].includes(rawBcLayout)
+      ? `bc_${rawBcLayout}`
+      : 'bc_with_photo';
+    state.bcdBrand = aiCfg.bc_brand_text || '';
+    state.bcdPrice = aiCfg.bc_price_text || '';
+    state.bcdCustomCode = aiCfg.bc_custom_code || '';
+    state.bcdShowBrand = aiCfg.bc_show_brand !== false;
+    state.bcdShowPrice = aiCfg.bc_show_price !== false;
   }
 
   function voiceOptionsForLang(code) {
@@ -264,8 +324,13 @@
       return `Out: <b>${esc(tplObj.label)}</b> · ${esc(state.agAspect)} · Captions ${state.agCaptions ? 'ON' : 'OFF'}`;
     }
     if (state.mode === 'ai_subtitles') {
-      const isTrans = state.subTarget.startsWith('sub_');
-      return `Out: <b>${esc(state.subTarget.toUpperCase().replace('SUB_', 'Translate → '))}</b>${isTrans && state.subBilingual ? ' (Bilingual 2-Line)' : ''}`;
+      const langObj = WORLD_LANGS.find(x => x.code === state.subLangCode) || WORLD_LANGS[0];
+      const isTrans = state.subLangCode !== 'orig';
+      return `Out: <b>${state.subFormat.toUpperCase()}</b> · ${isTrans ? `AI Translate → ${esc(langObj.name)}` : 'Original audio language'}${isTrans && state.subBilingual ? ' (2-Line)' : ''}`;
+    }
+    if (state.mode === 'barcode_studio') {
+      const layNames = { bc_only_png: 'Barcode PNG', bc_with_photo: 'Photo + Tag Card', bc_stamp_photo: 'Stamped Photo', bc_sheet_a4: 'A4 Sheet PDF' };
+      return `Out: <b>${esc(state.bcdFormat.toUpperCase())}</b> · ${layNames[state.bcdLayout] || 'Label'}${state.bcdCustomCode ? ` · Code: ${esc(state.bcdCustomCode)}` : ''}`;
     }
     return `Out: <b>${esc(baseName.replace(/\.[^.]+$/, ''))}_captioned.mp4</b> · Style: ${esc(state.bcStyle)} · ${esc(state.bcPos)}`;
   }
@@ -449,8 +514,7 @@
       <div class="sp-field-row">
         <span class="sp-label">Language</span>
         <select class="sp-select" id="sp-bc-lang">
-          ${[['orig', 'Original (Auto)'], ['en', 'English'], ['vi', 'Vietnamese'], ['zh', 'Chinese'], ['ja', 'Japanese'], ['ko', 'Korean'], ['es', 'Spanish'], ['fr', 'French']]
-            .map(([v, l]) => `<option value="${v}" ${v === state.bcLang ? 'selected' : ''}>${l}</option>`).join('')}
+          ${WORLD_LANGS.map(l => `<option value="${esc(l.code)}" ${l.code === state.bcLang ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}
         </select>
       </div>
 
@@ -478,29 +542,39 @@
   }
 
   function renderSubtitlesBody() {
-    const isTrans = state.subTarget.startsWith('sub_');
+    const isTrans = state.subLangCode !== 'orig';
     return `
+      <div class="sp-field-row no-border">
+        <div>
+          <div class="sp-label">Source Language</div>
+          <div class="sp-hint">Original spoken language inside this file</div>
+        </div>
+        <span class="sp-hint" style="font-weight:600;">Auto-detected by AI</span>
+      </div>
+
       <div class="sp-field">
         <div class="sp-label">Export Format</div>
         <div class="sp-seg">
           ${[['srt', 'SRT'], ['vtt', 'VTT'], ['ass', 'ASS'], ['txt', 'TXT (Transcript)']]
-            .map(([v, l]) => `<button type="button" class="sp-pill ${state.subTarget === v ? 'active' : ''}" data-sp-set="subTarget" data-val="${v}">${l}</button>`).join('')}
+            .map(([v, l]) => `<button type="button" class="sp-pill ${state.subFormat === v ? 'active' : ''}" data-sp-set="subFormat" data-val="${v}">${l}</button>`).join('')}
         </div>
       </div>
 
-      <div class="sp-field">
-        <div class="sp-label">Or Translate To</div>
-        <div class="sp-seg">
-          ${[['sub_en', 'English'], ['sub_vi', 'Vietnamese'], ['sub_zh', 'Chinese'], ['sub_ja', 'Japanese'], ['sub_ko', 'Korean'], ['sub_es', 'Spanish'], ['sub_fr', 'French']]
-            .map(([v, l]) => `<button type="button" class="sp-pill ${state.subTarget === v ? 'active' : ''}" data-sp-set="subTarget" data-val="${v}">${l}</button>`).join('')}
+      <div class="sp-field-row">
+        <div>
+          <div class="sp-label">Output Language</div>
+          <div class="sp-hint">Original or AI-translate to any language</div>
         </div>
+        <select class="sp-select" id="sp-sub-lang">
+          ${WORLD_LANGS.map(l => `<option value="${esc(l.code)}" ${l.code === state.subLangCode ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}
+        </select>
       </div>
 
       ${isTrans ? `
       <div class="sp-field-row">
         <div>
           <div class="sp-label">Bilingual (2-Line)</div>
-          <div class="sp-hint">Keep original speech above translation</div>
+          <div class="sp-hint">Show original speech above translation</div>
         </div>
         <button type="button" class="sp-toggle" data-sp-toggle="subBilingual" aria-pressed="${state.subBilingual ? 'true' : 'false'}"><span class="sp-knob"></span></button>
       </div>` : ''}
@@ -510,12 +584,13 @@
   function renderAudiogramBody() {
     const cards = AG_TEMPLATES.map(tpl => {
       const photoUrl = agPhotoCache[tpl.id];
-      const bgStyle = photoUrl
-        ? `background-image:url('${photoUrl}');`
-        : `background:${tpl.bg};`;
+      const bgStyle = photoUrl ? `background-image:url('${photoUrl}');` : '';
       return `
         <button type="button" class="sp-ag-card ${state.agTemplate === tpl.id ? 'active' : ''}" data-sp-set="agTemplate" data-val="${tpl.id}">
-          <div class="sp-ag-thumb" style="${bgStyle}" data-ag-thumb="${tpl.id}">
+          <div class="sp-ag-thumb sp-art-${tpl.id}" style="${bgStyle}" data-ag-thumb="${tpl.id}">
+            ${tpl.photo ? '<span class="sp-ag-scrim"></span>' : ''}
+            <span class="sp-ag-badge">${esc(tpl.label)}</span>
+            <span class="sp-ag-icon">${tpl.icon}</span>
             <span class="sp-ag-wave"><i></i><i></i><i></i><i></i><i></i></span>
           </div>
           <span class="sp-ag-name">${esc(tpl.label)}</span>
@@ -526,8 +601,8 @@
     return `
       <div class="sp-field">
         <div class="sp-label-line">
-          <span class="sp-label">Choose Template (14 Styles)</span>
-          <span class="sp-hint">Includes 5 AI Photo Themes</span>
+          <span class="sp-label">All 14 Templates (Same as Settings)</span>
+          <span class="sp-hint">Includes 5 AI Photos</span>
         </div>
         <div class="sp-ag-grid">${cards}</div>
       </div>
@@ -546,6 +621,46 @@
           <div class="sp-hint">Auto-transcribe speech onto waveform video</div>
         </div>
         <button type="button" class="sp-toggle" data-sp-toggle="agCaptions" aria-pressed="${state.agCaptions ? 'true' : 'false'}"><span class="sp-knob"></span></button>
+      </div>
+    `;
+  }
+
+  function renderBarcodeBody() {
+    return `
+      <div class="sp-field">
+        <div class="sp-label">Barcode Format</div>
+        <div class="sp-seg">
+          ${[['code128', 'Code-128'], ['ean13', 'EAN-13'], ['upca', 'UPC-A'], ['code39', 'Code-39'], ['ean8', 'EAN-8'], ['qr', 'QR Code']]
+            .map(([v, l]) => `<button type="button" class="sp-pill ${state.bcdFormat === v ? 'active' : ''}" data-sp-set="bcdFormat" data-val="${v}">${l}</button>`).join('')}
+        </div>
+      </div>
+
+      <div class="sp-field">
+        <div class="sp-label">Output Layout</div>
+        <div class="sp-seg">
+          ${[['bc_only_png', 'Barcode Only'], ['bc_with_photo', 'Photo + Tag'], ['bc_stamp_photo', 'Stamp Photo'], ['bc_sheet_a4', 'A4 Sheet PDF']]
+            .map(([v, l]) => `<button type="button" class="sp-pill ${state.bcdLayout === v ? 'active' : ''}" data-sp-set="bcdLayout" data-val="${v}">${l}</button>`).join('')}
+        </div>
+      </div>
+
+      <div class="sp-field-row">
+        <span class="sp-label">Brand / Header</span>
+        <input type="text" class="sp-text-input" id="sp-bcd-brand" placeholder="e.g. MY SHOP" value="${esc(state.bcdBrand)}" />
+        <button type="button" class="sp-toggle" data-sp-toggle="bcdShowBrand" aria-pressed="${state.bcdShowBrand ? 'true' : 'false'}"><span class="sp-knob"></span></button>
+      </div>
+
+      <div class="sp-field-row">
+        <span class="sp-label">Price / Note</span>
+        <input type="text" class="sp-text-input" id="sp-bcd-price" placeholder="e.g. $19.99" value="${esc(state.bcdPrice)}" />
+        <button type="button" class="sp-toggle" data-sp-toggle="bcdShowPrice" aria-pressed="${state.bcdShowPrice ? 'true' : 'false'}"><span class="sp-knob"></span></button>
+      </div>
+
+      <div class="sp-field-row">
+        <div>
+          <div class="sp-label">Custom Code</div>
+          <div class="sp-hint">Leave blank to auto-generate</div>
+        </div>
+        <input type="text" class="sp-text-input" id="sp-bcd-code" placeholder="Optional SKU / URL" value="${esc(state.bcdCustomCode)}" />
       </div>
     `;
   }
@@ -587,10 +702,13 @@
     if (!el) return;
     const baseName = getFileBaseName();
     const audioOnly = isAudioFile();
-    const durStr = (typeof videoDurationDisplay === 'string' && videoDurationDisplay) ? videoDurationDisplay : (audioOnly ? 'Audio' : 'Video');
+    const imgOnly = isImageFile();
+    const durStr = (typeof videoDurationDisplay === 'string' && videoDurationDisplay)
+      ? videoDurationDisplay
+      : (audioOnly ? 'Audio' : (imgOnly ? 'Image' : 'Video'));
     const thumbHtml = (typeof currentThumbUrl !== 'undefined' && currentThumbUrl)
       ? `<img class="sp-thumb" src="${esc(currentThumbUrl)}" alt=""/>`
-      : `<div class="sp-thumb-fallback">${audioOnly ? '🎵' : '🎬'}</div>`;
+      : `<div class="sp-thumb-fallback">${audioOnly ? '🎵' : (imgOnly ? '🏷️' : '🎬')}</div>`;
 
     const modeTitle = {
       ai_studio: 'AI Highlight',
@@ -599,7 +717,8 @@
       ai_burn_captions: 'Burn Captions',
       ai_subtitles: 'AI Subtitles',
       ai_audiogram: 'Audiogram',
-    }[state.mode] || 'AI Studio';
+      barcode_studio: 'Barcode Studio',
+    }[state.mode] || 'Studio';
 
     const startLabel = {
       ai_studio: 'Start Render',
@@ -608,11 +727,14 @@
       ai_burn_captions: 'Burn Captions',
       ai_subtitles: 'Export Subtitles',
       ai_audiogram: 'Create Audiogram',
+      barcode_studio: 'Generate Barcode',
     }[state.mode] || 'Start';
 
     const tabList = audioOnly
       ? [['ai_audiogram', 'Audiogram'], ['ai_subtitles', 'Subtitles']]
-      : [['ai_studio', 'Highlight'], ['ai_dubbing', 'Dubbing'], ['ai_review', 'Review'], ['ai_burn_captions', 'Captions'], ['ai_subtitles', 'Subs']];
+      : (imgOnly
+        ? [['barcode_studio', 'Barcode']]
+        : [['ai_studio', 'Highlight'], ['ai_dubbing', 'Dubbing'], ['ai_review', 'Review'], ['ai_burn_captions', 'Captions'], ['ai_subtitles', 'Subs']]);
 
     let bodyHtml = '';
     if (state.mode === 'ai_studio') bodyHtml = renderHighlightBody();
@@ -620,6 +742,7 @@
     else if (state.mode === 'ai_review') bodyHtml = renderReviewBody();
     else if (state.mode === 'ai_audiogram') bodyHtml = renderAudiogramBody();
     else if (state.mode === 'ai_subtitles') bodyHtml = renderSubtitlesBody();
+    else if (state.mode === 'barcode_studio') bodyHtml = renderBarcodeBody();
     else bodyHtml = renderCaptionsBody();
 
     el.innerHTML = `
@@ -633,9 +756,7 @@
         </div>
         <button type="button" class="sp-close" id="sp-btn-close" title="Close">✕</button>
       </div>
-      <div class="sp-tabs">
-        ${tabList.map(([id, lbl]) => `<button type="button" class="sp-tab ${state.mode === id ? 'active' : ''}" data-sp-tab="${id}">${lbl}</button>`).join('')}
-      </div>
+      ${tabList.length > 1 ? `<div class="sp-tabs">${tabList.map(([id, lbl]) => `<button type="button" class="sp-tab ${state.mode === id ? 'active' : ''}" data-sp-tab="${id}">${lbl}</button>`).join('')}</div>` : ''}
       <div class="sp-body">${bodyHtml}</div>
       <div class="sp-footer">
         <div class="sp-est" id="sp-est-line">${computeEstimate()}</div>
@@ -706,6 +827,18 @@
     });
     el.querySelector('#sp-rev-voice')?.addEventListener('change', e => { state.revVoice = e.target.value; });
     el.querySelector('#sp-bc-lang')?.addEventListener('change', e => { state.bcLang = e.target.value; });
+    el.querySelector('#sp-sub-lang')?.addEventListener('change', e => {
+      state.subLangCode = e.target.value;
+      render();
+    });
+
+    el.querySelector('#sp-bcd-brand')?.addEventListener('input', e => { state.bcdBrand = e.target.value; });
+    el.querySelector('#sp-bcd-price')?.addEventListener('input', e => { state.bcdPrice = e.target.value; });
+    el.querySelector('#sp-bcd-code')?.addEventListener('input', e => {
+      state.bcdCustomCode = e.target.value;
+      const estEl = el.querySelector('#sp-est-line');
+      if (estEl) estEl.innerHTML = computeEstimate();
+    });
 
     el.querySelector('#sp-open-voicestudio')?.addEventListener('click', () => {
       window.closeAiSetupPanel();
@@ -779,13 +912,39 @@
         }).catch(() => {});
       }
     } else if (state.mode === 'ai_subtitles') {
+      const langObj = WORLD_LANGS.find(x => x.code === state.subLangCode) || WORLD_LANGS[0];
       aiCfg.sub_bilingual = state.subBilingual;
+      if (langObj.target === 'sub_custom') {
+        aiCfg.custom_lang_code = langObj.code;
+        aiCfg.custom_lang_name = langObj.name;
+      }
       if (state.remember) {
         await invoke('set_ai_highlight_config', {
           subBilingual: state.subBilingual,
           sub_bilingual: state.subBilingual,
+          subFormat: state.subFormat,
+          customLangCode: langObj.target === 'sub_custom' ? langObj.code : undefined,
+          customLangName: langObj.target === 'sub_custom' ? langObj.name : undefined,
         }).catch(() => {});
       }
+    } else if (state.mode === 'barcode_studio') {
+      const bcLayoutShort = state.bcdLayout.replace(/^bc_/, '');
+      aiCfg.bc_format = state.bcdFormat;
+      aiCfg.bc_layout = bcLayoutShort;
+      aiCfg.bc_brand_text = state.bcdBrand;
+      aiCfg.bc_price_text = state.bcdPrice;
+      aiCfg.bc_custom_code = state.bcdCustomCode;
+      aiCfg.bc_show_brand = state.bcdShowBrand;
+      aiCfg.bc_show_price = state.bcdShowPrice;
+      await invoke('set_design_config', {
+        bcFormat: state.bcdFormat,
+        bcLayout: bcLayoutShort,
+        bcBrandText: state.bcdBrand,
+        bcPriceText: state.bcdPrice,
+        bcCustomCode: state.bcdCustomCode,
+        bcShowBrand: state.bcdShowBrand,
+        bcShowPrice: state.bcdShowPrice,
+      }).catch(() => {});
     } else if (state.mode === 'ai_burn_captions') {
       aiCfg.cap_style = state.bcStyle;
       aiCfg.cap_lang = state.bcLang;
@@ -821,7 +980,10 @@
     } else if (state.mode === 'ai_audiogram') {
       targetId = `ag_${state.agTemplate}`;
     } else if (state.mode === 'ai_subtitles') {
-      targetId = state.subTarget;
+      const langObj = WORLD_LANGS.find(x => x.code === state.subLangCode) || WORLD_LANGS[0];
+      targetId = langObj.target || state.subFormat;
+    } else if (state.mode === 'barcode_studio') {
+      targetId = state.bcdLayout;
     } else {
       targetId = `cap_${state.bcStyle}`;
     }
@@ -857,7 +1019,9 @@
       }
     } catch (_) { }
     loadStateFromCfg();
-    state.mode = ALL_MODES.includes(mode) ? mode : (isAudioFile() ? 'ai_audiogram' : 'ai_studio');
+    state.mode = ALL_MODES.includes(mode)
+      ? mode
+      : (isAudioFile() ? 'ai_audiogram' : (isImageFile() ? 'barcode_studio' : 'ai_studio'));
     window._setupPanelOpen = true;
     el.classList.remove('hidden');
     ['ring-in', 'ring-in-hi', 'ring-out', 'ring-out-hi', 'labels', 'accents', 'center', 'hint', 'smart-pill'].forEach(id => {

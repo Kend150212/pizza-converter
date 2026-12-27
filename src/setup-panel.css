@@ -282,8 +282,24 @@ body.light-theme .sp-tab.active {
 }
 .sp-select {
   min-width: 170px;
-  max-width: 220px;
+  max-width: 240px;
   cursor: pointer;
+}
+.sp-text-input {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--sp-border-strong);
+  background: var(--sp-surface);
+  color: var(--sp-text);
+  font-size: 11.5px;
+  font-weight: 500;
+  outline: none;
+  flex: 1;
+  min-width: 0;
+}
+.sp-text-input:focus {
+  border-color: var(--sp-accent);
 }
 .sp-num-input {
   width: 58px;
@@ -511,10 +527,10 @@ body.light-theme .sp-tab.active {
 .sp-hi-punch { color: #fbbf24; font-style: italic; font-weight: 900; }
 .sp-hi-glow { color: #22d3ee; text-shadow: 0 0 8px #22d3ee; font-weight: 900; }
 
-/* ── Audiogram 14-Template Visual Swatch Grid ── */
+/* ── Audiogram 14-Template Visual Grid (Matching Settings Exact Art) ── */
 .sp-ag-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 6px;
 }
 
@@ -523,7 +539,7 @@ body.light-theme .sp-tab.active {
   flex-direction: column;
   gap: 4px;
   padding: 4px;
-  border-radius: 8px;
+  border-radius: 9px;
   border: 1.5px solid var(--sp-border);
   background: var(--sp-ctrl);
   cursor: pointer;
@@ -541,40 +557,118 @@ body.light-theme .sp-tab.active {
 
 .sp-ag-thumb {
   width: 100%;
-  height: 44px;
+  height: 58px;
   border-radius: 6px;
   position: relative;
   overflow: hidden;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
+  padding: 5px 5px 4px;
   background-size: cover;
   background-position: center;
 }
 
+.sp-ag-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+}
+
+.sp-ag-badge {
+  position: relative;
+  z-index: 1;
+  font-size: 7.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 1.5px 5px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.42);
+  color: #ffffff;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sp-ag-icon {
+  position: relative;
+  z-index: 1;
+  font-size: 13px;
+  line-height: 1;
+}
+
 .sp-ag-wave {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  height: 16px;
-  padding: 2px 5px;
-  border-radius: 99px;
-  background: rgba(0, 0, 0, 0.28);
+  height: 12px;
 }
 .sp-ag-wave i {
   display: block;
-  width: 2px;
+  width: 2.2px;
   background: #ffffff;
   border-radius: 2px;
 }
-.sp-ag-wave i:nth-child(1) { height: 5px; }
-.sp-ag-wave i:nth-child(2) { height: 11px; }
-.sp-ag-wave i:nth-child(3) { height: 14px; }
-.sp-ag-wave i:nth-child(4) { height: 8px; }
-.sp-ag-wave i:nth-child(5) { height: 12px; }
+.sp-ag-wave i:nth-child(1) { height: 4px; }
+.sp-ag-wave i:nth-child(2) { height: 10px; }
+.sp-ag-wave i:nth-child(3) { height: 12px; }
+.sp-ag-wave i:nth-child(4) { height: 7px; }
+.sp-ag-wave i:nth-child(5) { height: 9px; }
+
+/* Exact Settings art gradients & wave colors */
+.sp-art-daily_cafe { background: linear-gradient(145deg, #e7e5e4 0%, #d6d3d1 100%); color: #1c1917; border: 1px solid rgba(0,0,0,.12); }
+.sp-art-daily_cafe .sp-ag-badge { background: rgba(28,25,23,.14); color: #1c1917; }
+.sp-art-daily_cafe .sp-ag-wave i { background: #b45309; }
+
+.sp-art-vinyl_vibes { background: linear-gradient(125deg, #111318 48%, #ef4444 48.5%); color: #fff; }
+.sp-art-vinyl_vibes .sp-ag-wave i { background: #ffffff; }
+
+.sp-art-after_dark { background: radial-gradient(circle at 50% 35%, #27272a 0%, #09090b 85%); color: #fafafa; }
+.sp-art-after_dark .sp-ag-wave i { background: #a78bfa; }
+
+.sp-art-studio_pulse { background: linear-gradient(145deg, #0f172a 0%, #1e1b4b 60%, #0f766e 100%); color: #38bdf8; }
+.sp-art-studio_pulse .sp-ag-wave i { background: #2dd4bf; }
+
+.sp-art-sunset_drive { background: linear-gradient(145deg, #ff8c42 0%, #ff5a78 55%, #5a32a0 100%); color: #fff; }
+.sp-art-sunset_drive .sp-ag-wave i { background: #ffb74d; }
+
+.sp-art-neon_city { background: linear-gradient(145deg, #0a0618 0%, #1e0a3c 60%, #3c105a 100%); color: #ff2dc8; }
+.sp-art-neon_city .sp-ag-wave i { background: #ff2dc8; }
+
+.sp-art-forest_calm { background: linear-gradient(145deg, #0a281a 0%, #145032 60%, #78b46e 100%); color: #dcfce7; }
+.sp-art-forest_calm .sp-ag-wave i { background: #86efac; }
+
+.sp-art-ocean_wave { background: linear-gradient(145deg, #062040 0%, #0a5082 60%, #5ab4dc 100%); color: #e0f2fe; }
+.sp-art-ocean_wave .sp-ag-wave i { background: #bae6fd; }
+
+.sp-art-golden_hour { background: linear-gradient(145deg, #f5e6be 0%, #e6cd96 60%, #c8a564 100%); color: #3c2a10; }
+.sp-art-golden_hour .sp-ag-badge { background: rgba(60,42,16,.16); color: #3c2a10; }
+.sp-art-golden_hour .sp-ag-wave i { background: #92600a; }
+
+.sp-art-retro_radio { background: linear-gradient(145deg, #4a2c14 0%, #8b5a2b 60%, #c89b6a 100%); color: #ffedd5; }
+.sp-art-retro_radio .sp-ag-wave i { background: #ffbe5a; }
+
+.sp-art-stage_live { background: linear-gradient(145deg, #0a0a12 0%, #1a1030 60%, #3a1a5a 100%); color: #fde68a; }
+.sp-art-stage_live .sp-ag-wave i { background: #ffd250; }
+
+.sp-art-news_desk { background: linear-gradient(145deg, #0a1a3c 0%, #123a7a 60%, #2a5a9a 100%); color: #fff; }
+.sp-art-news_desk .sp-ag-wave i { background: #ff4646; }
+
+.sp-art-storybook_kids { background: linear-gradient(145deg, #fff4d6 0%, #ffd9e8 55%, #c8e8ff 100%); color: #3c2a50; }
+.sp-art-storybook_kids .sp-ag-badge { background: rgba(60,42,80,.15); color: #3c2a50; }
+.sp-art-storybook_kids .sp-ag-wave i { background: #ff78c8; }
+
+.sp-art-chefs_table { background: linear-gradient(145deg, #5a1e08 0%, #c25e1e 60%, #e8a34c 100%); color: #fff7ed; }
+.sp-art-chefs_table .sp-ag-wave i { background: #ff8c3c; }
 
 .sp-ag-name {
-  font-size: 9.8px;
+  font-size: 10px;
   font-weight: 600;
   color: var(--sp-text);
   white-space: nowrap;

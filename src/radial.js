@@ -2646,7 +2646,8 @@ async function commit() {
     return;
   }
   if (fmt.id === 'design_barcode' || fmt.id === 'barcode_pdf') {
-    openAiRing2('barcode_studio');
+    if (typeof window.openAiSetupPanel === 'function') window.openAiSetupPanel('barcode_studio');
+    else openAiRing2('barcode_studio');
     return;
   }
   if (fmt.id === 'ai_studio') {
