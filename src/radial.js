@@ -2665,7 +2665,8 @@ async function commit() {
     return;
   }
   if (fmt.id === 'ai_subtitles') {
-    openAiRing2('ai_subtitles');
+    if (typeof window.openAiSetupPanel === 'function') window.openAiSetupPanel('ai_subtitles');
+    else openAiRing2('ai_subtitles');
     return;
   }
   if (fmt.id === 'sub_translate') {
@@ -2759,7 +2760,8 @@ async function commit() {
     return;
   }
   if (fmt.id === 'ai_audiogram') {
-    openAiRing2('ai_audiogram');
+    if (typeof window.openAiSetupPanel === 'function') window.openAiSetupPanel('ai_audiogram');
+    else openAiRing2('ai_audiogram');
     return;
   }
   if (fmt.id === 'cloud_drop') {

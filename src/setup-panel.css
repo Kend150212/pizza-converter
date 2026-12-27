@@ -9,8 +9,8 @@
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  width: 444px;
-  max-height: 526px;
+  width: 472px;
+  max-height: 534px;
   display: flex;
   flex-direction: column;
   border-radius: 16px;
@@ -148,8 +148,7 @@ body.light-theme #setup-panel {
 
 /* Quick Feature Switch Tabs */
 .sp-tabs {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  display: flex;
   gap: 3px;
   margin: 10px 14px 2px;
   padding: 3px;
@@ -160,6 +159,7 @@ body.light-theme #setup-panel {
 }
 
 .sp-tab {
+  flex: 1;
   height: 26px;
   border: none;
   border-radius: 6px;
@@ -168,6 +168,8 @@ body.light-theme #setup-panel {
   font-size: 11px;
   font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
+  padding: 0 4px;
   transition: background 0.12s ease, color 0.12s ease;
 }
 .sp-tab:hover {
@@ -432,4 +434,150 @@ body.light-theme .sp-tab.active {
   opacity: 0.14 !important;
   pointer-events: none !important;
   transition: opacity 0.15s ease;
+}
+
+/* ── Visual Caption Style Preview Grid (Dubbing, Burn Captions, Highlight) ── */
+.sp-cap-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.sp-cap-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 8px;
+  border: 1.5px solid var(--sp-border);
+  background: var(--sp-ctrl);
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+.sp-cap-card:hover {
+  border-color: var(--sp-border-strong);
+  background: var(--sp-ctrl-hover);
+}
+.sp-cap-card.active {
+  border-color: var(--sp-accent);
+  background: var(--sp-accent-soft);
+}
+
+.sp-cap-preview {
+  width: 100%;
+  height: 36px;
+  border-radius: 6px;
+  background: #14161c;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #f8fafc;
+  letter-spacing: 0.02em;
+  overflow: hidden;
+  padding: 0 4px;
+}
+
+.sp-cap-name {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--sp-text);
+  line-height: 1.1;
+}
+
+.sp-cap-off-btn {
+  width: 100%;
+  height: 36px;
+  border-radius: 6px;
+  background: var(--sp-surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sp-text-2);
+}
+
+/* Exact signature caption style previews */
+.sp-hi-beasty { color: #fbbf24; font-weight: 900; text-shadow: 0 1px 3px rgba(0,0,0,0.8); }
+.sp-badge-role { background: #facc15; color: #09090b; padding: 1px 3px; border-radius: 3px; font-size: 7.5px; font-weight: 900; }
+.sp-hi-role { background: #ef4444; color: #fff; padding: 1px 4px; border-radius: 3px; font-weight: 900; }
+.sp-hi-popline { background: #9333ea; color: #fff; padding: 1px 4px; border-radius: 3px; font-weight: 900; }
+.sp-hi-diver { background: #f1f5f9; color: #0f172a; padding: 1px 5px; border-radius: 99px; font-weight: 900; }
+.sp-hi-punch { color: #fbbf24; font-style: italic; font-weight: 900; }
+.sp-hi-glow { color: #22d3ee; text-shadow: 0 0 8px #22d3ee; font-weight: 900; }
+
+/* ── Audiogram 14-Template Visual Swatch Grid ── */
+.sp-ag-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.sp-ag-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 8px;
+  border: 1.5px solid var(--sp-border);
+  background: var(--sp-ctrl);
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+  text-align: center;
+}
+.sp-ag-card:hover {
+  border-color: var(--sp-border-strong);
+  background: var(--sp-ctrl-hover);
+}
+.sp-ag-card.active {
+  border-color: var(--sp-accent);
+  background: var(--sp-accent-soft);
+}
+
+.sp-ag-thumb {
+  width: 100%;
+  height: 44px;
+  border-radius: 6px;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-size: cover;
+  background-position: center;
+}
+
+.sp-ag-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 16px;
+  padding: 2px 5px;
+  border-radius: 99px;
+  background: rgba(0, 0, 0, 0.28);
+}
+.sp-ag-wave i {
+  display: block;
+  width: 2px;
+  background: #ffffff;
+  border-radius: 2px;
+}
+.sp-ag-wave i:nth-child(1) { height: 5px; }
+.sp-ag-wave i:nth-child(2) { height: 11px; }
+.sp-ag-wave i:nth-child(3) { height: 14px; }
+.sp-ag-wave i:nth-child(4) { height: 8px; }
+.sp-ag-wave i:nth-child(5) { height: 12px; }
+
+.sp-ag-name {
+  font-size: 9.8px;
+  font-weight: 600;
+  color: var(--sp-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

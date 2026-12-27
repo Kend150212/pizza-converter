@@ -1,10 +1,12 @@
 /* =========================================================================
    Pizza Converter — Unified AI Quick Setup Panel (Apple Studio Style)
-   Single clean popover for the 4 complex AI Studio features:
+   Single clean popover for ALL complex multi-option AI Studio features:
      - ai_studio         (AI Highlight: Smart Clips / Full Parts / Summary / Clean)
-     - ai_dubbing        (AI Dubbing: Language / Voice / Clone / Tone / Captions)
-     - ai_review         (AI Review: Language / Voice / Length / Genre / Aspect)
-     - ai_burn_captions  (Burn Captions: Style / Language / Size / Pos / Emoji)
+     - ai_dubbing        (AI Dubbing: Language / Voice / Clone / Tone / Visual Sub Styles)
+     - ai_review         (AI Review: Language / Voice / Length / Aspect / Logo / Sub Style)
+     - ai_burn_captions  (Burn Captions: Visual 6-Style Grid / Language / Size / Pos / Emoji)
+     - ai_audiogram      (Audiogram: Visual 14-Template Grid w/ AI photos / Aspect / Captions)
+     - ai_subtitles      (AI Subtitles: SRT/VTT/ASS/TXT / Translate / Bilingual)
    Simple 1-click actions remain directly on the radial wheel.
    100% English UI by default (User Rule #5).
    ========================================================================= */
@@ -44,18 +46,44 @@
     ],
   };
 
+  // Visual preview markup for all 6 signature caption styles
   const CAP_STYLES = [
-    { id: 'beasty', label: 'Beasty' },
-    { id: 'roleplay', label: 'Roleplay' },
-    { id: 'popline', label: 'Popline' },
-    { id: 'deep_diver', label: 'Deep Diver' },
-    { id: 'one_punch', label: 'One Punch' },
-    { id: 'glow', label: 'Glow' },
+    { id: 'beasty', label: 'Beasty', html: `<span>GO</span><span class="sp-hi-beasty">VIRAL</span>` },
+    { id: 'roleplay', label: 'Roleplay', html: `<span class="sp-badge-role">HOST</span><span class="sp-hi-role">NOW</span>` },
+    { id: 'popline', label: 'Popline', html: `<span>SO</span><span class="sp-hi-popline">CLEAN</span>` },
+    { id: 'deep_diver', label: 'Deep Diver', html: `<span class="sp-hi-diver">FOCUS</span>` },
+    { id: 'one_punch', label: 'One Punch', html: `<span class="sp-hi-punch">BOOM!</span>` },
+    { id: 'glow', label: 'Glow', html: `<span class="sp-hi-glow">NEON</span>` },
   ];
+
+  // All 14 Audiogram templates (9 gradient + 5 bundled AI photo templates)
+  const AG_TEMPLATES = [
+    { id: 'daily_cafe', label: 'Daily Cafe', bg: 'linear-gradient(135deg,#78350f,#f59e0b)', photo: false },
+    { id: 'vinyl_vibes', label: 'Vinyl Vibes', bg: 'linear-gradient(135deg,#450a0a,#ef4444)', photo: false },
+    { id: 'after_dark', label: 'After Dark', bg: 'linear-gradient(135deg,#1e1b4b,#7c3aed)', photo: false },
+    { id: 'studio_pulse', label: 'Studio Pulse', bg: 'linear-gradient(135deg,#0f172a,#14b8a6)', photo: false },
+    { id: 'sunset_drive', label: 'Sunset Drive', bg: 'linear-gradient(135deg,#7c2d12,#f43f5e)', photo: false },
+    { id: 'neon_city', label: 'Neon City', bg: 'linear-gradient(135deg,#3b0764,#06b6d4)', photo: false },
+    { id: 'forest_calm', label: 'Forest Calm', bg: 'linear-gradient(135deg,#064e3b,#4ade80)', photo: false },
+    { id: 'ocean_wave', label: 'Ocean Wave', bg: 'linear-gradient(135deg,#0c4a6e,#38bdf8)', photo: false },
+    { id: 'golden_hour', label: 'Golden Hour', bg: 'linear-gradient(135deg,#713f12,#facc15)', photo: false },
+    { id: 'retro_radio', label: 'Retro Radio', bg: 'linear-gradient(135deg,#451a03,#b45309)', photo: true },
+    { id: 'stage_live', label: 'Stage Live', bg: 'linear-gradient(135deg,#2e1065,#a855f7)', photo: true },
+    { id: 'news_desk', label: 'News Desk', bg: 'linear-gradient(135deg,#7f1d1d,#dc2626)', photo: true },
+    { id: 'storybook_kids', label: 'Storybook', bg: 'linear-gradient(135deg,#831843,#ec4899)', photo: true },
+    { id: 'chefs_table', label: "Chef's Table", bg: 'linear-gradient(135deg,#431407,#ea580c)', photo: true },
+  ];
+
+  const agPhotoCache = {};
+  let agPhotosLoading = false;
+
+  const AUDIO_EXTS = ['mp3', 'wav', 'flac', 'ogg', 'm4a', 'aac', 'wma'];
+  const ALL_MODES = ['ai_studio', 'ai_dubbing', 'ai_review', 'ai_burn_captions', 'ai_subtitles', 'ai_audiogram'];
 
   const state = {
     mode: 'ai_studio',
     remember: true,
+
     hlMode: 'ai_shorts',      // ai_shorts | ai_full_parts | ai_summary | ai_clean_um
     clipCount: 'auto',        // 'auto' or '1'..'40'
     clipDur: 'mix',           // mix | short_60 | med_90 | long_2m | long_3m
@@ -77,6 +105,7 @@
     revGenre: 'auto',
     revAspect: '16:9',
     revCaptions: true,
+    revCapStyle: 'beasty',
     revLogo: true,
 
     bcStyle: 'beasty',
@@ -84,6 +113,13 @@
     bcSize: 'medium',         // small | medium | large
     bcPos: 'bottom',          // bottom | middle
     bcEmoji: true,
+
+    agTemplate: 'daily_cafe',
+    agAspect: '1:1',          // 1:1 | 9:16 | 16:9
+    agCaptions: true,
+
+    subTarget: 'srt',         // srt | vtt | ass | txt | sub_en | sub_vi | ...
+    subBilingual: false,
   };
 
   function panelEl() {
@@ -97,6 +133,11 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  function isAudioFile() {
+    const ext = (getFileBaseName().split('.').pop() || '').toLowerCase();
+    return AUDIO_EXTS.includes(ext);
   }
 
   function autoClipEstimate(durSec) {
@@ -115,7 +156,7 @@
   function getFileBaseName() {
     const f = (typeof files !== 'undefined' && files && files[0]) ? files[0] : '';
     const norm = f.replace(/\\/g, '/');
-    return norm.split('/').pop() || 'Video';
+    return norm.split('/').pop() || 'Media';
   }
 
   function loadStateFromCfg() {
@@ -135,6 +176,7 @@
     state.revGenre = aiCfg.review_genre || 'auto';
     state.revAspect = aiCfg.review_aspect || '16:9';
     state.revCaptions = aiCfg.review_captions !== false;
+    state.revCapStyle = aiCfg.review_cap_style || 'beasty';
     state.revLogo = aiCfg.review_logo_enabled !== false;
 
     state.bcStyle = aiCfg.cap_style || 'beasty';
@@ -142,6 +184,12 @@
     state.bcSize = aiCfg.cap_size || 'medium';
     state.bcPos = aiCfg.cap_pos || 'bottom';
     state.bcEmoji = aiCfg.cap_emoji !== false;
+
+    state.agTemplate = aiCfg.ag_template || 'daily_cafe';
+    state.agAspect = aiCfg.ag_aspect || '1:1';
+    state.agCaptions = aiCfg.ag_captions !== false;
+
+    state.subBilingual = !!aiCfg.sub_bilingual;
   }
 
   function voiceOptionsForLang(code) {
@@ -156,6 +204,27 @@
     return list;
   }
 
+  function renderCapStyleGrid(stateKey, activeVal, includeOff) {
+    const cards = [];
+    if (includeOff) {
+      cards.push(`
+        <button type="button" class="sp-cap-card ${activeVal === 'none' ? 'active' : ''}" data-sp-set="${stateKey}" data-val="none">
+          <div class="sp-cap-off-btn">No Subs</div>
+          <span class="sp-cap-name">Off</span>
+        </button>
+      `);
+    }
+    CAP_STYLES.forEach(s => {
+      cards.push(`
+        <button type="button" class="sp-cap-card ${activeVal === s.id ? 'active' : ''}" data-sp-set="${stateKey}" data-val="${s.id}">
+          <div class="sp-cap-preview">${s.html}</div>
+          <span class="sp-cap-name">${s.label}</span>
+        </button>
+      `);
+    });
+    return `<div class="sp-cap-grid">${cards.join('')}</div>`;
+  }
+
   function computeEstimate() {
     const dur = (typeof videoDurationSec === 'number' && videoDurationSec > 0) ? videoDurationSec : 0;
     const baseName = getFileBaseName();
@@ -166,17 +235,17 @@
         return `Est: <b>${estP} sequential parts</b> (~${Math.round(plen / 60 * 10) / 10}m each · 100% coverage) · ${esc(state.aspect)}`;
       }
       if (state.hlMode === 'ai_summary') {
-        return `Est: <b>1 summary video</b> · ${esc(state.aspect)} · Captions ${state.captions ? 'ON' : 'OFF'}`;
+        return `Est: <b>1 summary video</b> · ${esc(state.aspect)} · Captions ${state.captions ? state.capStyle : 'OFF'}`;
       }
       if (state.hlMode === 'ai_clean_um') {
         return `Est: <b>1 cleaned video</b> (fillers &amp; pauses cut) · ${esc(state.aspect)}`;
       }
       const n = state.clipCount === 'auto' ? `~${autoClipEstimate(dur)}` : state.clipCount;
-      return `Est: <b>${n} clips</b> · Full-episode scan · ${esc(state.aspect)} · Captions ${state.captions ? 'ON' : 'OFF'}`;
+      return `Est: <b>${n} clips</b> · Full-episode scan · ${esc(state.aspect)} · Captions ${state.captions ? state.capStyle : 'OFF'}`;
     }
     if (state.mode === 'ai_dubbing') {
       const langObj = DUB_LANGS.find(x => x.target === state.dubTarget) || DUB_LANGS[0];
-      const capTxt = state.dubCapStyle === 'none' ? 'No subs' : `Subs: ${state.dubCapStyle}`;
+      const capTxt = state.dubCapStyle === 'none' ? 'No subs' : `Style: ${state.dubCapStyle}`;
       const reuseTxt = (state.dubSidecarInfo && state.dubSidecarInfo.exists && state.dubReuseSidecar) ? ' · Reusing translation' : '';
       return `Out: <b>${langObj.label} dub</b> · ${capTxt}${reuseTxt}`;
     }
@@ -188,7 +257,15 @@
       } else {
         lenTxt = { short_90s: '~90s', std_3m: '~3m', deep_5m: '~5m', full_10m: '~10m' }[state.revLength] || lenTxt;
       }
-      return `Est: <b>${lenTxt} recap</b> · ${esc(state.revAspect)} · Captions ${state.revCaptions ? 'ON' : 'OFF'}`;
+      return `Est: <b>${lenTxt} recap</b> · ${esc(state.revAspect)} · Captions ${state.revCaptions ? state.revCapStyle : 'OFF'}`;
+    }
+    if (state.mode === 'ai_audiogram') {
+      const tplObj = AG_TEMPLATES.find(x => x.id === state.agTemplate) || AG_TEMPLATES[0];
+      return `Out: <b>${esc(tplObj.label)}</b> · ${esc(state.agAspect)} · Captions ${state.agCaptions ? 'ON' : 'OFF'}`;
+    }
+    if (state.mode === 'ai_subtitles') {
+      const isTrans = state.subTarget.startsWith('sub_');
+      return `Out: <b>${esc(state.subTarget.toUpperCase().replace('SUB_', 'Translate → '))}</b>${isTrans && state.subBilingual ? ' (Bilingual 2-Line)' : ''}`;
     }
     return `Out: <b>${esc(baseName.replace(/\.[^.]+$/, ''))}_captioned.mp4</b> · Style: ${esc(state.bcStyle)} · ${esc(state.bcPos)}`;
   }
@@ -247,10 +324,12 @@
       <div class="sp-field-row">
         <div>
           <div class="sp-label">Burn Captions</div>
-          <div class="sp-hint">Word-by-word stylized subtitles</div>
+          <div class="sp-hint">Pick visual subtitle style below</div>
         </div>
         <button type="button" class="sp-toggle" data-sp-toggle="captions" aria-pressed="${state.captions ? 'true' : 'false'}"><span class="sp-knob"></span></button>
       </div>
+
+      ${state.captions ? renderCapStyleGrid('capStyle', state.capStyle, false) : ''}
 
       <div class="sp-field-row">
         <div>
@@ -295,11 +374,8 @@
       </div>
 
       <div class="sp-field">
-        <div class="sp-label">Burn Subtitles</div>
-        <div class="sp-seg">
-          <button type="button" class="sp-pill ${state.dubCapStyle === 'none' ? 'active' : ''}" data-sp-set="dubCapStyle" data-val="none">Off</button>
-          ${CAP_STYLES.map(s => `<button type="button" class="sp-pill ${state.dubCapStyle === s.id ? 'active' : ''}" data-sp-set="dubCapStyle" data-val="${s.id}">${s.label}</button>`).join('')}
-        </div>
+        <div class="sp-label">Subtitle Style Preview</div>
+        ${renderCapStyleGrid('dubCapStyle', state.dubCapStyle, true)}
       </div>
 
       ${sc && sc.exists ? `
@@ -354,6 +430,8 @@
         <button type="button" class="sp-toggle" data-sp-toggle="revCaptions" aria-pressed="${state.revCaptions ? 'true' : 'false'}"><span class="sp-knob"></span></button>
       </div>
 
+      ${state.revCaptions ? renderCapStyleGrid('revCapStyle', state.revCapStyle, false) : ''}
+
       <div class="sp-field-row">
         <span class="sp-label">Brand Logo Overlay</span>
         <button type="button" class="sp-toggle" data-sp-toggle="revLogo" aria-pressed="${state.revLogo ? 'true' : 'false'}"><span class="sp-knob"></span></button>
@@ -364,10 +442,8 @@
   function renderCaptionsBody() {
     return `
       <div class="sp-field">
-        <div class="sp-label">Caption Style</div>
-        <div class="sp-seg">
-          ${CAP_STYLES.map(s => `<button type="button" class="sp-pill ${state.bcStyle === s.id ? 'active' : ''}" data-sp-set="bcStyle" data-val="${s.id}">${s.label}</button>`).join('')}
-        </div>
+        <div class="sp-label">Caption Style Preview (6 Styles)</div>
+        ${renderCapStyleGrid('bcStyle', state.bcStyle, false)}
       </div>
 
       <div class="sp-field-row">
@@ -401,6 +477,97 @@
     `;
   }
 
+  function renderSubtitlesBody() {
+    const isTrans = state.subTarget.startsWith('sub_');
+    return `
+      <div class="sp-field">
+        <div class="sp-label">Export Format</div>
+        <div class="sp-seg">
+          ${[['srt', 'SRT'], ['vtt', 'VTT'], ['ass', 'ASS'], ['txt', 'TXT (Transcript)']]
+            .map(([v, l]) => `<button type="button" class="sp-pill ${state.subTarget === v ? 'active' : ''}" data-sp-set="subTarget" data-val="${v}">${l}</button>`).join('')}
+        </div>
+      </div>
+
+      <div class="sp-field">
+        <div class="sp-label">Or Translate To</div>
+        <div class="sp-seg">
+          ${[['sub_en', 'English'], ['sub_vi', 'Vietnamese'], ['sub_zh', 'Chinese'], ['sub_ja', 'Japanese'], ['sub_ko', 'Korean'], ['sub_es', 'Spanish'], ['sub_fr', 'French']]
+            .map(([v, l]) => `<button type="button" class="sp-pill ${state.subTarget === v ? 'active' : ''}" data-sp-set="subTarget" data-val="${v}">${l}</button>`).join('')}
+        </div>
+      </div>
+
+      ${isTrans ? `
+      <div class="sp-field-row">
+        <div>
+          <div class="sp-label">Bilingual (2-Line)</div>
+          <div class="sp-hint">Keep original speech above translation</div>
+        </div>
+        <button type="button" class="sp-toggle" data-sp-toggle="subBilingual" aria-pressed="${state.subBilingual ? 'true' : 'false'}"><span class="sp-knob"></span></button>
+      </div>` : ''}
+    `;
+  }
+
+  function renderAudiogramBody() {
+    const cards = AG_TEMPLATES.map(tpl => {
+      const photoUrl = agPhotoCache[tpl.id];
+      const bgStyle = photoUrl
+        ? `background-image:url('${photoUrl}');`
+        : `background:${tpl.bg};`;
+      return `
+        <button type="button" class="sp-ag-card ${state.agTemplate === tpl.id ? 'active' : ''}" data-sp-set="agTemplate" data-val="${tpl.id}">
+          <div class="sp-ag-thumb" style="${bgStyle}" data-ag-thumb="${tpl.id}">
+            <span class="sp-ag-wave"><i></i><i></i><i></i><i></i><i></i></span>
+          </div>
+          <span class="sp-ag-name">${esc(tpl.label)}</span>
+        </button>
+      `;
+    }).join('');
+
+    return `
+      <div class="sp-field">
+        <div class="sp-label-line">
+          <span class="sp-label">Choose Template (14 Styles)</span>
+          <span class="sp-hint">Includes 5 AI Photo Themes</span>
+        </div>
+        <div class="sp-ag-grid">${cards}</div>
+      </div>
+
+      <div class="sp-field-row">
+        <span class="sp-label">Aspect Ratio</span>
+        <div class="sp-seg">
+          ${[['1:1', '1:1 Square'], ['9:16', '9:16 Reels'], ['16:9', '16:9 Wide']]
+            .map(([v, l]) => `<button type="button" class="sp-pill ${state.agAspect === v ? 'active' : ''}" data-sp-set="agAspect" data-val="${v}">${l}</button>`).join('')}
+        </div>
+      </div>
+
+      <div class="sp-field-row">
+        <div>
+          <div class="sp-label">Animated Subtitles</div>
+          <div class="sp-hint">Auto-transcribe speech onto waveform video</div>
+        </div>
+        <button type="button" class="sp-toggle" data-sp-toggle="agCaptions" aria-pressed="${state.agCaptions ? 'true' : 'false'}"><span class="sp-knob"></span></button>
+      </div>
+    `;
+  }
+
+  async function ensureAudiogramPhotosLoaded() {
+    if (agPhotosLoading) return;
+    const missing = AG_TEMPLATES.filter(t => t.photo && !agPhotoCache[t.id]);
+    if (!missing.length) return;
+    agPhotosLoading = true;
+    for (const tpl of missing) {
+      try {
+        const dataUrl = await invoke('audiogram_template_bg_cmd', { tpl: tpl.id });
+        if (dataUrl && typeof dataUrl === 'string') {
+          agPhotoCache[tpl.id] = dataUrl;
+          const thumbEl = panelEl()?.querySelector(`[data-ag-thumb="${tpl.id}"]`);
+          if (thumbEl) thumbEl.style.backgroundImage = `url('${dataUrl}')`;
+        }
+      } catch (_) { }
+    }
+    agPhotosLoading = false;
+  }
+
   async function refreshDubSidecar() {
     state.dubSidecarInfo = null;
     state.dubReuseSidecar = false;
@@ -419,16 +586,19 @@
     const el = panelEl();
     if (!el) return;
     const baseName = getFileBaseName();
-    const durStr = (typeof videoDurationDisplay === 'string' && videoDurationDisplay) ? videoDurationDisplay : 'Video';
+    const audioOnly = isAudioFile();
+    const durStr = (typeof videoDurationDisplay === 'string' && videoDurationDisplay) ? videoDurationDisplay : (audioOnly ? 'Audio' : 'Video');
     const thumbHtml = (typeof currentThumbUrl !== 'undefined' && currentThumbUrl)
       ? `<img class="sp-thumb" src="${esc(currentThumbUrl)}" alt=""/>`
-      : `<div class="sp-thumb-fallback">🎬</div>`;
+      : `<div class="sp-thumb-fallback">${audioOnly ? '🎵' : '🎬'}</div>`;
 
     const modeTitle = {
       ai_studio: 'AI Highlight',
       ai_dubbing: 'AI Dubbing',
       ai_review: 'AI Review',
       ai_burn_captions: 'Burn Captions',
+      ai_subtitles: 'AI Subtitles',
+      ai_audiogram: 'Audiogram',
     }[state.mode] || 'AI Studio';
 
     const startLabel = {
@@ -436,12 +606,20 @@
       ai_dubbing: 'Start Dubbing',
       ai_review: 'Start Review',
       ai_burn_captions: 'Burn Captions',
+      ai_subtitles: 'Export Subtitles',
+      ai_audiogram: 'Create Audiogram',
     }[state.mode] || 'Start';
+
+    const tabList = audioOnly
+      ? [['ai_audiogram', 'Audiogram'], ['ai_subtitles', 'Subtitles']]
+      : [['ai_studio', 'Highlight'], ['ai_dubbing', 'Dubbing'], ['ai_review', 'Review'], ['ai_burn_captions', 'Captions'], ['ai_subtitles', 'Subs']];
 
     let bodyHtml = '';
     if (state.mode === 'ai_studio') bodyHtml = renderHighlightBody();
     else if (state.mode === 'ai_dubbing') bodyHtml = renderDubbingBody();
     else if (state.mode === 'ai_review') bodyHtml = renderReviewBody();
+    else if (state.mode === 'ai_audiogram') bodyHtml = renderAudiogramBody();
+    else if (state.mode === 'ai_subtitles') bodyHtml = renderSubtitlesBody();
     else bodyHtml = renderCaptionsBody();
 
     el.innerHTML = `
@@ -456,10 +634,7 @@
         <button type="button" class="sp-close" id="sp-btn-close" title="Close">✕</button>
       </div>
       <div class="sp-tabs">
-        <button type="button" class="sp-tab ${state.mode === 'ai_studio' ? 'active' : ''}" data-sp-tab="ai_studio">Highlight</button>
-        <button type="button" class="sp-tab ${state.mode === 'ai_dubbing' ? 'active' : ''}" data-sp-tab="ai_dubbing">Dubbing</button>
-        <button type="button" class="sp-tab ${state.mode === 'ai_review' ? 'active' : ''}" data-sp-tab="ai_review">Review</button>
-        <button type="button" class="sp-tab ${state.mode === 'ai_burn_captions' ? 'active' : ''}" data-sp-tab="ai_burn_captions">Captions</button>
+        ${tabList.map(([id, lbl]) => `<button type="button" class="sp-tab ${state.mode === id ? 'active' : ''}" data-sp-tab="${id}">${lbl}</button>`).join('')}
       </div>
       <div class="sp-body">${bodyHtml}</div>
       <div class="sp-footer">
@@ -474,7 +649,6 @@
       </div>
     `;
 
-    // Bind events
     el.querySelector('#sp-btn-close')?.addEventListener('click', window.closeAiSetupPanel);
     el.querySelector('#sp-btn-cancel')?.addEventListener('click', window.closeAiSetupPanel);
     el.querySelector('#sp-btn-start')?.addEventListener('click', runSetupAction);
@@ -485,23 +659,23 @@
         state.mode = btn.dataset.spTab;
         render();
         if (state.mode === 'ai_dubbing') refreshDubSidecar();
+        if (state.mode === 'ai_audiogram') ensureAudiogramPhotosLoaded();
       });
     });
 
     el.querySelectorAll('[data-sp-set]').forEach(btn => {
       btn.addEventListener('click', () => {
-        const k = btn.dataset.spSet;
-        const v = btn.dataset.val;
-        state[k] = v;
+        state[btn.dataset.spSet] = btn.dataset.val;
         render();
+        if (state.mode === 'ai_audiogram') ensureAudiogramPhotosLoaded();
       });
     });
 
     el.querySelectorAll('[data-sp-toggle]').forEach(btn => {
       btn.addEventListener('click', () => {
-        const k = btn.dataset.spToggle;
-        state[k] = !state[k];
+        state[btn.dataset.spToggle] = !state[btn.dataset.spToggle];
         render();
+        if (state.mode === 'ai_audiogram') ensureAudiogramPhotosLoaded();
       });
     });
 
@@ -538,6 +712,8 @@
       invoke('open_settings_view', { view: 'voicestudio' }).catch(() => {});
       invoke('hide_radial_cmd').catch(() => {});
     });
+
+    if (state.mode === 'ai_audiogram') ensureAudiogramPhotosLoaded();
   }
 
   async function persistDefaults() {
@@ -547,6 +723,7 @@
       aiCfg.clean_fillers = state.cleanFillers;
       aiCfg.clip_count = state.clipCount;
       aiCfg.clip_duration = state.clipDur;
+      aiCfg.cap_style = state.capStyle;
       if (state.remember) {
         await invoke('set_ai_highlight_config', {
           aspect: state.aspect,
@@ -557,6 +734,7 @@
           clip_count: state.clipCount,
           clipDuration: state.clipDur,
           clip_duration: state.clipDur,
+          capStyle: state.capStyle,
         }).catch(() => {});
       }
     } else if (state.mode === 'ai_dubbing') {
@@ -577,6 +755,7 @@
       aiCfg.review_genre = state.revGenre;
       aiCfg.review_aspect = state.revAspect;
       aiCfg.review_captions = state.revCaptions;
+      aiCfg.review_cap_style = state.revCapStyle;
       aiCfg.review_logo_enabled = state.revLogo;
       if (state.remember) {
         await invoke('set_ai_highlight_config', {
@@ -584,7 +763,27 @@
           reviewGenre: state.revGenre,
           reviewAspect: state.revAspect,
           reviewCaptions: state.revCaptions,
+          reviewCapStyle: state.revCapStyle,
           reviewLogoEnabled: state.revLogo,
+        }).catch(() => {});
+      }
+    } else if (state.mode === 'ai_audiogram') {
+      aiCfg.ag_template = state.agTemplate;
+      aiCfg.ag_aspect = state.agAspect;
+      aiCfg.ag_captions = state.agCaptions;
+      if (state.remember) {
+        await invoke('set_ai_highlight_config', {
+          agTemplate: state.agTemplate,
+          agAspect: state.agAspect,
+          agCaptions: state.agCaptions,
+        }).catch(() => {});
+      }
+    } else if (state.mode === 'ai_subtitles') {
+      aiCfg.sub_bilingual = state.subBilingual;
+      if (state.remember) {
+        await invoke('set_ai_highlight_config', {
+          subBilingual: state.subBilingual,
+          sub_bilingual: state.subBilingual,
         }).catch(() => {});
       }
     } else if (state.mode === 'ai_burn_captions') {
@@ -619,6 +818,10 @@
       }
     } else if (state.mode === 'ai_review') {
       targetId = `${state.revTarget}:${state.revVoice || 'auto'}`;
+    } else if (state.mode === 'ai_audiogram') {
+      targetId = `ag_${state.agTemplate}`;
+    } else if (state.mode === 'ai_subtitles') {
+      targetId = state.subTarget;
     } else {
       targetId = `cap_${state.bcStyle}`;
     }
@@ -654,10 +857,9 @@
       }
     } catch (_) { }
     loadStateFromCfg();
-    state.mode = ['ai_studio', 'ai_dubbing', 'ai_review', 'ai_burn_captions'].includes(mode) ? mode : 'ai_studio';
+    state.mode = ALL_MODES.includes(mode) ? mode : (isAudioFile() ? 'ai_audiogram' : 'ai_studio');
     window._setupPanelOpen = true;
     el.classList.remove('hidden');
-    // Dim wheel subtly behind panel
     ['ring-in', 'ring-in-hi', 'ring-out', 'ring-out-hi', 'labels', 'accents', 'center', 'hint', 'smart-pill'].forEach(id => {
       document.getElementById(id)?.classList.add('sp-dimmed');
     });
