@@ -1188,7 +1188,35 @@ def select_viral_highlights_cloud(
     if cur_lines:
         chunks.append(cur_lines)
 
-    if clip_dur_cfg == "long_3m":
+    is_summary_mode = mode in ("ai_summary", "ai_compilation")
+    summary_target_dur = 0.0
+    if is_summary_mode:
+        s_cfg = str(clip_dur_cfg or "auto").strip().lower()
+        if s_cfg.startswith("custom_"):
+            s_cfg = s_cfg[7:].strip()
+        if s_cfg.endswith("%"):
+            try:
+                pct = max(5.0, min(85.0, float(s_cfg[:-1])))
+                summary_target_dur = max(30.0, min(total_dur * 0.85, total_dur * (pct / 100.0)))
+            except Exception:
+                summary_target_dur = 0.0
+        elif s_cfg.endswith("m") or s_cfg.endswith("min"):
+            try:
+                mins = max(1.0, min(180.0, float(s_cfg.replace("min", "").replace("m", "").strip())))
+                summary_target_dur = max(30.0, min(total_dur * 0.85, mins * 60.0))
+            except Exception:
+                summary_target_dur = 0.0
+        elif s_cfg.isdigit():
+            summary_target_dur = max(30.0, min(total_dur * 0.85, max(1.0, min(180.0, float(s_cfg))) * 60.0))
+        if summary_target_dur <= 0.0:
+            if total_dur < 600.0:
+                summary_target_dur = max(60.0, min(240.0, total_dur * 0.32))
+            elif total_dur < 1800.0:
+                summary_target_dur = max(180.0, total_dur * 0.22)
+            else:
+                summary_target_dur = min(1800.0, max(360.0, total_dur * 0.20))
+        min_d, max_d = 25.0, 95.0
+    elif clip_dur_cfg == "long_3m":
         min_d, max_d = 120.0, 200.0
     elif clip_dur_cfg == "long_2m":
         min_d, max_d = 85.0, 150.0
@@ -1199,17 +1227,24 @@ def select_viral_highlights_cloud(
     else:
         min_d, max_d = max(16.0, min(30.0, total_dur * 0.2)), min(75.0, max(35.0, total_dur * 0.5))
 
-    want_n = 1 if mode in ("ai_summary", "ai_compilation") else max(1, min(40, int(max_clips or 3)))
+    n_chunks = len(chunks)
+    if is_summary_mode:
+        want_n = max(n_chunks, min(60, int(round(summary_target_dur / 45.0))))
+        sys_prompt = (
+            "You are an expert Long-Form Video Summary Editor. "
+            "Select the most informative, story-essential, non-overlapping scenes covering the ENTIRE transcript section "
+            "so when stitched chronologically across all sections they form a cohesive, faithful summary of the whole video."
+        )
+    else:
+        want_n = max(1, min(40, int(max_clips or 3)))
+        sys_prompt = (
+            "You are an expert Viral Short-Form Editor (YouTube Shorts, TikTok, Reels). "
+            "Select non-overlapping, self-contained story highlights spread across the ENTIRE transcript segment given. "
+            "Each clip MUST open on a strong hook and end on a complete thought/payoff."
+        )
     min_valid_dur = max(8.0, min(12.0, total_dur * 0.12))
 
-    sys_prompt = (
-        "You are an expert Viral Short-Form Editor (YouTube Shorts, TikTok, Reels). "
-        "Select non-overlapping, self-contained story highlights spread across the ENTIRE transcript segment given. "
-        "Each clip MUST open on a strong hook and end on a complete thought/payoff."
-    )
-
     raw_clips_all = []
-    n_chunks = len(chunks)
     # Allocate clips proportionally across chunks so start, middle, and end are all covered
     per_chunk_quota = []
     base_q = max(1, want_n // n_chunks)
@@ -1220,10 +1255,11 @@ def select_viral_highlights_cloud(
 
     for ci, ch in enumerate(chunks):
         ch_start, ch_end = ch[0][0], ch[-1][1]
-        ask_n = per_chunk_quota[ci] if mode == "ai_shorts" else 1
+        ask_n = per_chunk_quota[ci]
+        sec_budget_note = f" (combined ~{summary_target_dur / n_chunks:.0f}s from this section, total summary ~{summary_target_dur / 60.0:.1f}m)" if is_summary_mode else ""
         user_prompt = (
             f"Video Section {ci + 1}/{n_chunks} ({ch_start:.1f}s–{ch_end:.1f}s of {total_dur:.1f}s total) | "
-            f"Mode: {mode} | Clips Needed From This Section: {ask_n} | Target Clip Span: {min_d:.0f}s–{max_d:.0f}s\n\n"
+            f"Mode: {mode} | Clips Needed From This Section: {ask_n}{sec_budget_note} | Target Clip Span: {min_d:.0f}s–{max_d:.0f}s\n\n"
             f"Time-Indexed Transcript:\n" + "\n".join(x[2] for x in ch) + "\n\n"
             "Rules:\n"
             f"- Return EXACTLY {ask_n} non-overlapping clips inside {ch_start:.1f}s–{ch_end:.1f}s.\n"

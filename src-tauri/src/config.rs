@@ -44,6 +44,9 @@ pub struct AppConfig {
     /// Target duration mode for AI highlight clips: "mix" (Shorts 60s + Long 2-3m), "short_60" (30-60s), "med_90" (60-90s), "long_2m" (~2m), "long_3m" (~3m)
     #[serde(default = "default_ai_clip_duration")]
     pub ai_clip_duration: String,
+    /// Target duration for AI Summary video: "auto" (~20-32% scaled), "5m", "10m", "15m", "20m", "30m", or custom "<N>m" / "<N>%"
+    #[serde(default = "default_ai_summary_duration")]
+    pub ai_summary_duration: String,
     /// Enable AI Subtitle Generation & Translation suite
     #[serde(default = "default_true")]
     pub ai_subtitle_enabled: bool,
@@ -486,6 +489,9 @@ fn default_ai_clip_count() -> String {
 fn default_ai_clip_duration() -> String {
     "mix".into()
 }
+fn default_ai_summary_duration() -> String {
+    "auto".into()
+}
 fn default_trigger_key() -> String {
     "ctrl+g".into()
 }
@@ -727,6 +733,7 @@ impl Default for AppConfig {
             ai_clean_fillers: true,
             ai_clip_count: default_ai_clip_count(),
             ai_clip_duration: default_ai_clip_duration(),
+            ai_summary_duration: default_ai_summary_duration(),
             ai_subtitle_enabled: true,
             ai_sub_format: default_sub_format(),
             ai_sub_bilingual: false,
@@ -1163,6 +1170,7 @@ pub fn set_ai_highlight_config(
     clean_fillers: Option<bool>,
     clip_count: Option<String>,
     clip_duration: Option<String>,
+    summary_duration: Option<String>,
     subtitle_enabled: Option<bool>,
     sub_format: Option<String>,
     sub_bilingual: Option<bool>,
@@ -1233,6 +1241,12 @@ pub fn set_ai_highlight_config(
     }
     if let Some(v) = clip_duration {
         cfg.ai_clip_duration = v;
+    }
+    if let Some(v) = summary_duration {
+        let cleaned = v.trim().to_lowercase();
+        if !cleaned.is_empty() {
+            cfg.ai_summary_duration = cleaned;
+        }
     }
     if let Some(v) = subtitle_enabled {
         cfg.ai_subtitle_enabled = v;

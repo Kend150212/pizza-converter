@@ -120,6 +120,7 @@
     hlMode: 'ai_shorts',
     clipCount: 'auto',
     clipDur: 'mix',
+    summaryDur: 'auto',
     aspect: '9:16',
     captions: true,
     cleanFillers: true,
@@ -202,6 +203,43 @@
     return 120;
   }
 
+  function autoSummaryMin(durSec) {
+    if (!durSec || durSec <= 0) return 5;
+    let sec;
+    if (durSec < 600) sec = Math.max(60, Math.min(240, durSec * 0.32));
+    else if (durSec < 1800) sec = Math.max(180, durSec * 0.22);
+    else sec = Math.min(1800, Math.max(360, durSec * 0.20));
+    sec = Math.min(durSec * 0.85, sec);
+    return Math.max(1, Math.round(sec / 60));
+  }
+
+  function parseSummaryMins(val, durSec) {
+    const s = String(val || 'auto').trim().toLowerCase().replace(/^custom_/, '');
+    if (s.endsWith('%')) {
+      const pct = Math.max(5, Math.min(85, parseFloat(s.slice(0, -1)) || 20));
+      const sec = durSec > 0 ? durSec * (pct / 100) : pct * 6;
+      return Math.max(1, Math.round(sec / 60));
+    }
+    if (s.endsWith('m') || /^\d+$/.test(s)) {
+      const m = Math.max(1, Math.min(180, parseInt(s, 10) || 1));
+      if (durSec > 0) return Math.max(1, Math.min(Math.floor((durSec * 0.85) / 60) || 1, m));
+      return m;
+    }
+    return autoSummaryMin(durSec);
+  }
+
+  function autoReviewMin(durSec) {
+    if (!durSec || durSec <= 0) return 3;
+    const sec = durSec >= 300 ? Math.max(180, Math.min(1200, durSec * 0.30)) : Math.max(60, Math.min(durSec * 0.65, 165));
+    return Math.max(1, Math.round(sec / 60));
+  }
+
+  function parseReviewCustomMin(val) {
+    const s = String(val || '').trim().toLowerCase().replace(/^custom_/, '');
+    if (/^\d+m?$/.test(s)) return Math.max(1, Math.min(180, parseInt(s, 10) || 1));
+    return null;
+  }
+
   function getFileBaseName() {
     const f = (typeof files !== 'undefined' && files && files[0]) ? files[0] : '';
     const norm = f.replace(/\\/g, '/');
@@ -212,6 +250,7 @@
     if (typeof aiCfg === 'undefined' || !aiCfg) return;
     state.clipCount = String(aiCfg.clip_count || 'auto');
     state.clipDur = aiCfg.clip_duration || 'mix';
+    state.summaryDur = aiCfg.summary_duration || 'auto';
     state.aspect = aiCfg.aspect || '9:16';
     state.captions = aiCfg.captions !== false;
     state.cleanFillers = aiCfg.clean_fillers !== false;
@@ -295,7 +334,10 @@
         return `Est: <b>${estP} sequential parts</b> (~${Math.round(plen / 60 * 10) / 10}m each · 100% coverage) · ${esc(state.aspect)}`;
       }
       if (state.hlMode === 'ai_summary') {
-        return `Est: <b>1 summary video</b> · ${esc(state.aspect)} · Captions ${state.captions ? state.capStyle : 'OFF'}`;
+        const estMin = parseSummaryMins(state.summaryDur, dur);
+        const estChapters = dur > 0 ? Math.min(24, Math.max(5, Math.floor(dur / 180) + 1)) : 8;
+        const pctTxt = dur > 0 ? ` (${Math.round(Math.min(85, (estMin * 60 / dur) * 100))}% of video)` : '';
+        return `Est: <b>~${estMin}m summary</b>${pctTxt} · ${estChapters} chapters · ${esc(state.aspect)} · Captions ${state.captions ? state.capStyle : 'OFF'}`;
       }
       if (state.hlMode === 'ai_clean_um') {
         return `Est: <b>1 cleaned video</b> (fillers &amp; pauses cut) · ${esc(state.aspect)}`;
@@ -311,8 +353,12 @@
     }
     if (state.mode === 'ai_review') {
       let lenTxt = 'Auto (~30%)';
-      if (dur > 60 && state.revLength === 'auto_scale') {
-        const s = Math.round(Math.max(120, Math.min(780, dur * 0.30)));
+      const customMin = parseReviewCustomMin(state.revLength);
+      if (customMin !== null) {
+        const capped = dur > 0 ? Math.min(Math.max(1, Math.round((dur * 0.85) / 60)), customMin) : customMin;
+        lenTxt = `~${capped}m (custom)`;
+      } else if (dur > 60 && state.revLength === 'auto_scale') {
+        const s = Math.round(dur >= 300 ? Math.max(180, Math.min(1200, dur * 0.30)) : Math.max(60, Math.min(dur * 0.65, 165)));
         lenTxt = `~${Math.floor(s / 60)}m ${s % 60}s`;
       } else {
         lenTxt = { short_90s: '~90s', std_3m: '~3m', deep_5m: '~5m', full_10m: '~10m' }[state.revLength] || lenTxt;
@@ -340,7 +386,11 @@
     const estAuto = autoClipEstimate(dur);
     const isShorts = state.hlMode === 'ai_shorts';
     const isParts = state.hlMode === 'ai_full_parts';
-    const showLen = isShorts || isParts || state.hlMode === 'ai_summary';
+    const isSummary = state.hlMode === 'ai_summary';
+    const showLen = isShorts || isParts;
+    const estSumAuto = autoSummaryMin(dur);
+    const curSumMin = parseSummaryMins(state.summaryDur, dur);
+    const maxSumMin = dur > 0 ? Math.max(1, Math.floor((dur * 0.85) / 60)) : 180;
 
     return `
       <div class="sp-field">
@@ -364,6 +414,18 @@
             const lbl = v === 'auto' ? `Auto (~${estAuto})` : v;
             return `<button type="button" class="sp-pill ${state.clipCount === v ? 'active' : ''}" data-sp-set="clipCount" data-val="${v}">${lbl}</button>`;
           }).join('')}
+        </div>
+      </div>` : ''}
+
+      ${isSummary ? `
+      <div class="sp-field">
+        <div class="sp-label-line">
+          <span class="sp-label">Summary Length</span>
+          <span class="sp-hint">Auto ≈ ${estSumAuto}m · Custom (1–${maxSumMin}m): <input type="number" class="sp-num-input" id="sp-summary-min" min="1" max="${maxSumMin}" value="${curSumMin}" /></span>
+        </div>
+        <div class="sp-seg">
+          ${[['auto', `Auto (~${estSumAuto}m)`], ['5m', '5m'], ['10m', '10m'], ['15m', '15m'], ['20m', '20m'], ['30m', '30m']]
+            .map(([v, l]) => `<button type="button" class="sp-pill ${state.summaryDur === v ? 'active' : ''}" data-sp-set="summaryDur" data-val="${v}">${l}</button>`).join('')}
         </div>
       </div>` : ''}
 
@@ -475,9 +537,12 @@
       </div>
 
       <div class="sp-field">
-        <div class="sp-label">Recap Length</div>
+        <div class="sp-label-line">
+          <span class="sp-label">Recap Length</span>
+          <span class="sp-hint">Auto ≈ ${autoReviewMin(typeof videoDurationSec === 'number' ? videoDurationSec : 0)}m · Custom (m): <input type="number" class="sp-num-input" id="sp-rev-min" min="1" max="120" value="${parseReviewCustomMin(state.revLength) || autoReviewMin(typeof videoDurationSec === 'number' ? videoDurationSec : 0)}" /></span>
+        </div>
         <div class="sp-seg">
-          ${[['auto_scale', 'Auto 30%'], ['short_90s', '~90s'], ['std_3m', '~3m'], ['deep_5m', '~5m'], ['full_10m', '~10m']]
+          ${[['auto_scale', 'Auto 30%'], ['short_90s', '~90s'], ['std_3m', '~3m'], ['deep_5m', '~5m'], ['full_10m', '~10m'], ['15m', '~15m']]
             .map(([v, l]) => `<button type="button" class="sp-pill ${state.revLength === v ? 'active' : ''}" data-sp-set="revLength" data-val="${v}">${l}</button>`).join('')}
         </div>
       </div>
@@ -813,6 +878,33 @@
       });
     }
 
+    const sumMinInp = el.querySelector('#sp-summary-min');
+    if (sumMinInp) {
+      sumMinInp.addEventListener('input', () => {
+        const maxM = parseInt(sumMinInp.max, 10) || 180;
+        const m = Math.max(1, Math.min(maxM, parseInt(sumMinInp.value, 10) || 1));
+        state.summaryDur = `${m}m`;
+        const estEl = el.querySelector('#sp-est-line');
+        if (estEl) estEl.innerHTML = computeEstimate();
+        el.querySelectorAll('[data-sp-set="summaryDur"]').forEach(b => {
+          b.classList.toggle('active', b.dataset.val === state.summaryDur);
+        });
+      });
+    }
+
+    const revMinInp = el.querySelector('#sp-rev-min');
+    if (revMinInp) {
+      revMinInp.addEventListener('input', () => {
+        const m = Math.max(1, Math.min(120, parseInt(revMinInp.value, 10) || 1));
+        state.revLength = `${m}m`;
+        const estEl = el.querySelector('#sp-est-line');
+        if (estEl) estEl.innerHTML = computeEstimate();
+        el.querySelectorAll('[data-sp-set="revLength"]').forEach(b => {
+          b.classList.toggle('active', b.dataset.val === state.revLength);
+        });
+      });
+    }
+
     el.querySelector('#sp-dub-lang')?.addEventListener('change', e => {
       state.dubTarget = e.target.value;
       state.dubVoice = 'auto';
@@ -856,8 +948,9 @@
       aiCfg.clean_fillers = state.cleanFillers;
       aiCfg.clip_count = state.clipCount;
       aiCfg.clip_duration = state.clipDur;
+      aiCfg.summary_duration = state.summaryDur;
       aiCfg.cap_style = state.capStyle;
-      if (state.remember) {
+      if (state.remember || state.hlMode === 'ai_summary') {
         await invoke('set_ai_highlight_config', {
           aspect: state.aspect,
           captions: state.captions,
@@ -867,6 +960,8 @@
           clip_count: state.clipCount,
           clipDuration: state.clipDur,
           clip_duration: state.clipDur,
+          summaryDuration: state.summaryDur,
+          summary_duration: state.summaryDur,
           capStyle: state.capStyle,
         }).catch(() => {});
       }
@@ -890,16 +985,14 @@
       aiCfg.review_captions = state.revCaptions;
       aiCfg.review_cap_style = state.revCapStyle;
       aiCfg.review_logo_enabled = state.revLogo;
-      if (state.remember) {
-        await invoke('set_ai_highlight_config', {
-          reviewLength: state.revLength,
-          reviewGenre: state.revGenre,
-          reviewAspect: state.revAspect,
-          reviewCaptions: state.revCaptions,
-          reviewCapStyle: state.revCapStyle,
-          reviewLogoEnabled: state.revLogo,
-        }).catch(() => {});
-      }
+      await invoke('set_ai_highlight_config', {
+        reviewLength: state.revLength,
+        reviewGenre: state.revGenre,
+        reviewAspect: state.revAspect,
+        reviewCaptions: state.revCaptions,
+        reviewCapStyle: state.revCapStyle,
+        reviewLogoEnabled: state.revLogo,
+      }).catch(() => {});
     } else if (state.mode === 'ai_audiogram') {
       aiCfg.ag_template = state.agTemplate;
       aiCfg.ag_aspect = state.agAspect;

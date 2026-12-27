@@ -571,6 +571,37 @@ def merge_close_intervals(intervals, max_gap=1.8):
     return merged
 
 
+def _resolve_summary_target_dur(total_dur, cfg_str):
+    """Resolve target duration (seconds) for ai_summary from 'auto', '<N>m', 'custom_<N>m', or '<N>%'."""
+    s = str(cfg_str or "auto").strip().lower()
+    if s.startswith("custom_"):
+        s = s[7:].strip()
+    if s.endswith("%"):
+        try:
+            pct = max(5.0, min(85.0, float(s[:-1])))
+            return max(30.0, min(total_dur * 0.85, total_dur * (pct / 100.0)))
+        except Exception:
+            pass
+    elif s.endswith("m") or s.endswith("min"):
+        num_s = s.replace("min", "").replace("m", "").strip()
+        try:
+            mins = max(1.0, min(180.0, float(num_s)))
+            return max(30.0, min(total_dur * 0.85, mins * 60.0))
+        except Exception:
+            pass
+    elif s.isdigit():
+        mins = max(1.0, min(180.0, float(s)))
+        return max(30.0, min(total_dur * 0.85, mins * 60.0))
+    # Smart auto scaling (no tiny 2m/6m cap on 60m+ videos!)
+    if total_dur < 600.0:
+        auto_d = max(60.0, min(240.0, total_dur * 0.32))
+    elif total_dur < 1800.0:
+        auto_d = max(180.0, total_dur * 0.22)
+    else:
+        auto_d = min(1800.0, max(360.0, total_dur * 0.20))
+    return max(30.0, min(total_dur * 0.85, auto_d))
+
+
 def select_clips_by_mode(segments, rms_profile, total_dur, mode, clean_fillers, clip_count_cfg="auto", clip_dur_cfg="mix", ai_cfg=None):
     salience_map = compute_transcript_salience(segments)
     cleaned = []
@@ -678,6 +709,51 @@ def select_clips_by_mode(segments, rms_profile, total_dur, mode, clean_fillers, 
                 ]
                 merged_ai = [(t, g) for t, g in merged_ai if g]
                 if merged_ai:
+                    if mode in ("ai_summary", "ai_compilation"):
+                        # Combine ALL Cloud AI selected sections across the full video into 1 cohesive output!
+                        combined = []
+                        seen_spans = set()
+                        for _tl, grp_segs in merged_ai:
+                            for seg in grp_segs:
+                                key = (round(float(seg["start"]), 2), round(float(seg["end"]), 2))
+                                if key not in seen_spans:
+                                    seen_spans.add(key)
+                                    combined.append(seg)
+                        combined.sort(key=lambda x: x["start"])
+                        target_dur = (
+                            _resolve_summary_target_dur(total_dur, clip_dur_cfg)
+                            if mode == "ai_summary"
+                            else min(900.0, max(60.0, total_dur * (0.35 if total_dur < 300 else 0.16)))
+                        )
+                        cur_dur = sum(max(0.0, float(x["end"]) - float(x["start"])) for x in combined)
+                        if cur_dur < target_dur * 0.78:
+                            # Top up across chapter zones with local scorer so requested summary length is respected
+                            n_zones = min(24, max(5, int(total_dur // 180) + 1))
+                            zone_len = total_dur / n_zones
+                            per_zone = max(8.0, (target_dur - cur_dur) / n_zones)
+                            for z in range(n_zones):
+                                zs, ze = z * zone_len, (z + 1) * zone_len
+                                z_cands = [
+                                    x for x in cleaned
+                                    if zs <= x["start"] < ze
+                                    and (round(float(x["start"]), 2), round(float(x["end"]), 2)) not in seen_spans
+                                ]
+                                z_cands.sort(key=lambda x: x["score"], reverse=True)
+                                z_acc = 0.0
+                                for item in z_cands:
+                                    key = (round(float(item["start"]), 2), round(float(item["end"]), 2))
+                                    seen_spans.add(key)
+                                    combined.append(item)
+                                    d = max(0.0, float(item["end"]) - float(item["start"]))
+                                    z_acc += d
+                                    cur_dur += d
+                                    if z_acc >= per_zone or cur_dur >= target_dur:
+                                        break
+                                if cur_dur >= target_dur:
+                                    break
+                            combined.sort(key=lambda x: x["start"])
+                        lbl = "Summary" if mode == "ai_summary" else "Compilation"
+                        return [(lbl, merge_close_intervals(combined, max_gap=2.2))]
                     if mode != "ai_shorts" or len(merged_ai) >= resolved_max_clips:
                         return merged_ai[:resolved_max_clips] if mode == "ai_shorts" else merged_ai
                     # Cloud AI returned fewer clips than requested -> keep them and top up the rest locally!
@@ -695,12 +771,8 @@ def select_clips_by_mode(segments, rms_profile, total_dur, mode, clean_fillers, 
             print(f"Cloud AI highlight selection fallback: {e}", file=sys.stderr)
 
     if mode == "ai_summary":
-        target_dur = min(360.0, max(60.0, total_dur * (0.32 if total_dur < 600 else 0.16)))
-        if clip_dur_cfg == "long_2m":
-            target_dur = max(125.0, min(total_dur * 0.6, 150.0))
-        elif clip_dur_cfg == "long_3m":
-            target_dur = max(180.0, min(total_dur * 0.7, 210.0))
-        n_chapters = min(10, max(4, int(total_dur // 120) + 1))
+        target_dur = _resolve_summary_target_dur(total_dur, clip_dur_cfg)
+        n_chapters = min(24, max(5, int(total_dur // 180) + 1))
         chapter_len = total_dur / n_chapters
         selected = []
         for c in range(n_chapters):

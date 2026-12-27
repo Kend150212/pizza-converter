@@ -563,7 +563,11 @@ pub fn run_ai_video_studio(
     let tier_s = cfg.ai_tier.clone();
     let cap_style_s = cfg.ai_cap_style.clone();
     let clip_count_s = cfg.ai_clip_count.clone();
-    let clip_dur_s = cfg.ai_clip_duration.clone();
+    let clip_dur_s = if mode == "ai_summary" {
+        cfg.ai_summary_duration.clone()
+    } else {
+        cfg.ai_clip_duration.clone()
+    };
     let cap_lang_s = match cfg.ai_cap_lang.as_str() {
         "vi" => "vi".to_string(),
         "en" => "en".to_string(),
@@ -5210,11 +5214,36 @@ def clean_raw_dialogue_for_summary(txt):
     s = re.sub(r"\s{2,}", " ", s).strip(" ,;-")
     return s
 
+def _parse_custom_review_len(length_cfg, video_dur):
+    s = str(length_cfg or "auto_scale").strip().lower()
+    if s.startswith("custom_"):
+        s = s[7:].strip()
+    if s.endswith("%"):
+        try:
+            pct = max(5.0, min(85.0, float(s[:-1])))
+            return max(45.0, video_dur * (pct / 100.0))
+        except Exception:
+            return None
+    if s.endswith("m") or s.endswith("min"):
+        num_s = s.replace("min", "").replace("m", "").strip()
+        try:
+            mins = max(1.0, min(180.0, float(num_s)))
+            return mins * 60.0
+        except Exception:
+            return None
+    if s.isdigit():
+        mins = max(1.0, min(180.0, float(s)))
+        return mins * 60.0
+    return None
+
 def build_chronological_review_beats(segs, rms_profile, video_dur, genre, length_cfg, title_str):
-    # Compute target review output duration (seconds) & beat count so long movies (e.g. 22 mins = 1320s)
-    # ALWAYS produce a rich, substantial recap (e.g. ~6.5m in Auto-Scale, ~7m in Deep Story, ~11m in Full Movie)
-    # and NEVER collapse to 1m40s even if certain scenes have sparse dialogue!
-    if length_cfg == "short_90s":
+    # Compute target review output duration (seconds) & beat count so long movies (e.g. 22m-60m)
+    # ALWAYS produce a rich, substantial recap matching the user's chosen or custom duration!
+    custom_dur = _parse_custom_review_len(length_cfg, video_dur)
+    if custom_dur is not None:
+        target_total_dur = max(45.0, min(video_dur * 0.85, custom_dur))
+        target_beats = max(6, min(90, int(round(target_total_dur / 13.5))))
+    elif length_cfg == "short_90s":
         target_total_dur = max(95.0, min(135.0, video_dur * 0.16 if video_dur > 400 else 105.0))
         target_beats = max(8, min(12, int(round(target_total_dur / 10.5))))
     elif length_cfg == "std_3m":
@@ -5227,12 +5256,12 @@ def build_chronological_review_beats(segs, rms_profile, video_dur, genre, length
         target_total_dur = max(580.0, min(900.0, video_dur * 0.45 if video_dur > 800 else 620.0))
         target_beats = max(38, min(56, int(round(target_total_dur / 13.5))))
     else:
-        # "auto_scale" (default): ~30% of original video duration (e.g. 22m = 1320s -> ~396s = 6m 36s!)
+        # "auto_scale" (default): ~30% of original video duration (capped at 20m = 1200s for 60m+ videos)
         if video_dur >= 300.0:
-            target_total_dur = max(180.0, min(780.0, video_dur * 0.30))
+            target_total_dur = max(180.0, min(1200.0, video_dur * 0.30))
         else:
             target_total_dur = max(60.0, min(video_dur * 0.65, 165.0))
-        target_beats = max(12, min(46, int(round(target_total_dur / 12.5))))
+        target_beats = max(12, min(80, int(round(target_total_dur / 13.0))))
 
     target_total_dur = min(max(30.0, video_dur * 0.85), target_total_dur)
     max_possible = max(4, int(video_dur // 6.0))
