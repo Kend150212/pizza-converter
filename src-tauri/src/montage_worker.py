@@ -629,9 +629,24 @@ def map_words_to_intervals(all_words, intervals):
 
 def generate_styled_ass(words, ass_path, style_id, is_vertical=False):
     """
-    Generates high-impact ASS subtitles supporting all 8 signature styles:
-    beasty, roleplay, popline, deep_diver, one_punch, glow, classic, netflix.
+    Generates CapCut-grade kinetic 2-layer ASS subtitles using shared `caption_styles.py`.
+    Supports all 14 styles + legacy aliases (beasty, hormozi, karaoke, marker, roleplay,
+    popline, deep_diver, one_punch, glow, neon_pink, gold_luxury, minimal_box, electric_blue, comic_fire).
     """
+    try:
+        import caption_styles
+        caption_styles.build_capcut_ass(
+            words,
+            ass_path,
+            is_vertical=is_vertical,
+            style_id=style_id,
+            cap_size="medium",
+            cap_pos="bottom",
+            auto_emoji=True,
+        )
+        return
+    except Exception as _cs_err:
+        sys.stderr.write(f"[WARN] montage caption_styles fallback: {_cs_err}\n")
     play_w = 1080
     play_h = 1920 if is_vertical else 1080
     font_size = 48 if is_vertical else 38

@@ -81,11 +81,19 @@
 
   const CAP_STYLES = [
     { id: 'beasty', label: 'Beasty', html: `<span>GO</span><span class="sp-hi-beasty">VIRAL</span>` },
-    { id: 'roleplay', label: 'Roleplay', html: `<span class="sp-badge-role">HOST</span><span class="sp-hi-role">NOW</span>` },
-    { id: 'popline', label: 'Popline', html: `<span>SO</span><span class="sp-hi-popline">CLEAN</span>` },
-    { id: 'deep_diver', label: 'Deep Diver', html: `<span class="sp-hi-diver">FOCUS</span>` },
+    { id: 'hormozi', label: 'Hormozi', html: `<span>WIN</span><span class="sp-hi-hormozi">BIG</span>` },
+    { id: 'karaoke', label: 'Karaoke', html: `<span class="sp-hi-karaoke">SING NOW</span>` },
+    { id: 'marker', label: 'Marker', html: `<span>BIG</span><span class="sp-hi-marker">IDEA</span>` },
+    { id: 'roleplay', label: 'Roleplay', html: `<span>WAIT</span><span class="sp-hi-role">NOW</span>` },
+    { id: 'popline', label: 'Popline', html: `<span class="sp-base-popline">SO</span><span class="sp-hi-popline">CLEAN</span>` },
+    { id: 'deep_diver', label: 'Deep Diver', html: `<span class="sp-box-diver"><span>Stay</span><span class="sp-hi-diver">Focus</span></span>` },
     { id: 'one_punch', label: 'One Punch', html: `<span class="sp-hi-punch">BOOM!</span>` },
-    { id: 'glow', label: 'Glow', html: `<span class="sp-hi-glow">NEON</span>` },
+    { id: 'glow', label: 'Glow', html: `<span class="sp-base-glow">Pure</span><span class="sp-hi-glow">Glow</span>` },
+    { id: 'neon_pink', label: 'Neon Pink', html: `<span class="sp-base-neonpink">GO</span><span class="sp-hi-neonpink">LIVE</span>` },
+    { id: 'gold_luxury', label: 'Gold', html: `<span>True</span><span class="sp-hi-gold">Gold</span>` },
+    { id: 'minimal_box', label: 'Cinema', html: `<span class="sp-box-cinema">Clean story.</span>` },
+    { id: 'electric_blue', label: 'Electric', html: `<span>GO</span><span class="sp-hi-electric">FAST</span>` },
+    { id: 'comic_fire', label: 'Fire', html: `<span>HOT</span><span class="sp-hi-fire">TAKE</span>` },
   ];
 
   // All 14 Audiogram templates matching Settings exact names, icons, art & photo flags
@@ -572,7 +580,7 @@
   function renderCaptionsBody() {
     return `
       <div class="sp-field">
-        <div class="sp-label">Caption Style Preview (6 Styles)</div>
+        <div class="sp-label">Caption Style Preview (14 CapCut-Grade Styles)</div>
         ${renderCapStyleGrid('bcStyle', state.bcStyle, false)}
       </div>
 

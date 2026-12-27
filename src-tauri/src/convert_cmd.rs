@@ -39,7 +39,7 @@ fn set_current_task_ctx(task_id: &str, target: &str) -> TaskCtxGuard {
     TaskCtxGuard
 }
 
-fn current_task_id() -> Option<String> {
+pub fn current_task_id() -> Option<String> {
     CURRENT_TASK_CTX.with(|c| c.borrow().as_ref().map(|(tid, _)| tid.clone()))
 }
 
@@ -152,27 +152,50 @@ pub async fn get_running_tasks_cmd(app: tauri::AppHandle) -> Result<Vec<serde_js
         }));
     }
 
+    let persisted_list = crate::task_queue::list_tasks(&app);
+    let mut persisted_map = std::collections::HashMap::<String, crate::task_queue::PersistedTask>::new();
+    for p in persisted_list.iter() {
+        persisted_map.insert(p.task_id.clone(), p.clone());
+    }
+
     if let Ok(list) = ACTIVE_TASKS.lock() {
         for item in list.iter() {
             let tgt = if item.target.is_empty() { "convert".to_string() } else { item.target.clone() };
             let tid = item.task_id.clone().unwrap_or_else(|| format!("pid_{}", item.pid));
-            seen_ids.insert(tid.clone());
-            out.push(serde_json::json!({
-                "kind": "convert",
-                "task_id": tid,
-                "pid": item.pid,
-                "title": format!("Running: {tgt}"),
-                "target": tgt,
-                "percent": 0,
-                "speed": "",
-                "eta": "",
-                "stage": "processing",
-                "status": "running",
-            }));
+            if !seen_ids.insert(tid.clone()) {
+                continue;
+            }
+            if let Some(persisted) = persisted_map.get(&tid) {
+                out.push(serde_json::json!({
+                    "kind": "convert",
+                    "task_id": tid,
+                    "pid": item.pid,
+                    "title": if persisted.title.is_empty() { format!("Running: {tgt}") } else { persisted.title.clone() },
+                    "target": tgt,
+                    "percent": persisted.percent,
+                    "speed": persisted.speed,
+                    "eta": persisted.eta,
+                    "stage": if persisted.stage.is_empty() { "processing".to_string() } else { persisted.stage.clone() },
+                    "status": "running",
+                }));
+            } else {
+                out.push(serde_json::json!({
+                    "kind": "convert",
+                    "task_id": tid,
+                    "pid": item.pid,
+                    "title": format!("Running: {tgt}"),
+                    "target": tgt,
+                    "percent": 0,
+                    "speed": "",
+                    "eta": "",
+                    "stage": "processing",
+                    "status": "running",
+                }));
+            }
         }
     }
 
-    for persisted in crate::task_queue::list_tasks(&app) {
+    for persisted in persisted_list {
         if !seen_ids.contains(&persisted.task_id) {
             seen_ids.insert(persisted.task_id.clone());
             out.push(serde_json::json!({

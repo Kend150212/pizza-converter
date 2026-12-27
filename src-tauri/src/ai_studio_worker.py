@@ -1156,9 +1156,23 @@ def split_words_into_timed_chunks(words, max_words):
 
 def build_direct_ass_subtitles(direct_segs, ass_path, is_vertical, style_id="beasty", auto_emoji=True):
     """
-    Generate word-by-word .ASS subtitles directly from the true audio timeframe of the final
-    cut video (`joined.mp4`). Supports all 5 signature styles (beasty, popline, deep_diver, one_punch, glow).
+    Generate CapCut-grade word-by-word 2-layer .ASS subtitles directly from the true audio
+    timeframe of the final cut video (`joined.mp4`) using shared `caption_styles.py`.
     """
+    try:
+        import caption_styles
+        caption_styles.build_capcut_ass(
+            direct_segs,
+            ass_path,
+            is_vertical=is_vertical,
+            style_id=style_id,
+            cap_size="medium",
+            cap_pos="bottom",
+            auto_emoji=auto_emoji,
+        )
+        return
+    except Exception as _cs_err:
+        sys.stderr.write(f"[WARN] caption_styles fallback: {_cs_err}\n")
     play_x, play_y = (1080, 1920) if is_vertical else (1920, 1080)
     font_size = 54 if is_vertical else 42
     margin_v = 250 if is_vertical else 85

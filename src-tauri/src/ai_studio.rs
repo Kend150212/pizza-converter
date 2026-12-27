@@ -383,7 +383,8 @@ pub fn run_python_streaming_with_ai(
 
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
     let child_pid = child.id();
-    let task_id = format!("{file_label}::{target_id}");
+    let task_id = crate::convert_cmd::current_task_id()
+        .unwrap_or_else(|| format!("{file_label}::{target_id}"));
     crate::convert_cmd::register_task_child_pid(child_pid, target_id, Some(&task_id));
 
     if let Some(fid) = feature_id {
@@ -1703,11 +1704,19 @@ pub fn run_ai_burn_captions(
         .unwrap_or("video");
     let style_id = match style_target {
         "cap_beasty" => "beasty",
+        "cap_hormozi" => "hormozi",
+        "cap_karaoke" => "karaoke",
+        "cap_marker" => "marker",
+        "cap_roleplay" => "roleplay",
         "cap_popline" => "popline",
         "cap_deep_diver" => "deep_diver",
         "cap_one_punch" => "one_punch",
         "cap_glow" => "glow",
-        "cap_roleplay" => "roleplay",
+        "cap_neon_pink" => "neon_pink",
+        "cap_gold_luxury" => "gold_luxury",
+        "cap_minimal_box" => "minimal_box",
+        "cap_electric_blue" => "electric_blue",
+        "cap_comic_fire" => "comic_fire",
         _ => cfg.ai_cap_style.as_str(),
     };
     let fake_in = input.with_file_name(format!("{stem}_caption_{style_id}.mp4"));
@@ -2032,135 +2041,19 @@ try:
                 ]
 
     print(f"PROGRESS:72:Building {style_id.upper()} kinetic .ASS captions...", flush=True)
-    # Build style-specific .ASS header & events
-    # ASS colors use &HAABBGGRR format
-    if style_id == "beasty":
-        style_line = f"Style: CapStyle,Arial Black,{base_fs},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,1.0,0,1,4.2,2.0,{alignment},60,60,{margin_v},1"
-    elif style_id == "roleplay":
-        style_line = f"Style: CapStyle,Impact,{int(round(base_fs * 1.12))},&H00FFFFFF,&H00FFFFFF,&H00000000,&H85000000,-1,0,0,0,102,102,0.8,0,1,4.5,2.0,{alignment},55,55,{margin_v},1"
-    elif style_id == "popline":
-        style_line = f"Style: CapStyle,Segoe UI Black,{base_fs},&H00FFFFFF,&H00FFFFFF,&H00281018,&H90ED3A7C,-1,0,0,0,100,100,0.5,0,1,3.2,1.5,{alignment},60,60,{margin_v},1"
-    elif style_id == "deep_diver":
-        style_line = f"Style: CapStyle,Segoe UI Semibold,{base_fs},&H00F8FAFC,&H00FFFFFF,&H301E293B,&H451E293B,-1,0,0,0,100,100,0.5,0,3,14.0,0.0,{alignment},70,70,{margin_v},1"
-    elif style_id == "one_punch":
-        punch_fs = int(base_fs * 1.32)
-        style_line = f"Style: CapStyle,Impact,{punch_fs},&H0000EAFF,&H00FFFFFF,&H00000000,&H90000000,-1,0,0,0,105,105,1.2,0,1,5.0,2.5,{alignment},50,50,{margin_v},1"
-    else:
-        style_line = f"Style: CapStyle,Segoe UI Bold,{base_fs},&H00FFFFFF,&H00D4EA5E,&H00D4B814,&H60000000,-1,0,0,0,100,100,0.8,0,1,3.5,0.0,{alignment},60,60,{margin_v},1"
-
-    header = f"""[Script Info]
-ScriptType: v4.00+
-PlayResX: {play_x}
-PlayResY: {play_y}
-ScaledBorderAndShadow: yes
-
-[V4+ Styles]
-Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-{style_line}
-
-[Events]
-Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-"""
-    events = []
-    emoji_map = [
-        (["phone", "smart", "tech", "ai", "robot", "future", "app", "software", "code", "digital", "công nghệ", "phần mềm", "ứng dụng"], "😎"),
-        (["fire", "hot", "viral", "boom", "insane", "crazy", "amazing", "awesome", "đỉnh", "cháy", "bùng nổ", "tuyệt vời"], "🔥"),
-        (["idea", "think", "brain", "secret", "tip", "hack", "learn", "strategy", "know", "bí quyết", "mẹo", "ý tưởng", "chiến lược"], "💡"),
-        (["grow", "launch", "scale", "rocket", "fast", "speed", "boost", "next", "tăng tốc", "ra mắt", "nhanh", "bứt phá"], "🚀"),
-        (["money", "cash", "profit", "price", "dollar", "rich", "revenue", "sales", "buy", "free", "tiền", "doanh thu", "lợi nhuận", "giá", "miễn phí", "đô"], "💰"),
-        (["power", "energy", "action", "impact", "strong", "sức mạnh", "năng lượng", "mạnh mẽ"], "⚡"),
-        (["goal", "win", "best", "top", "number", "first", "100%", "mục tiêu", "chiến thắng", "số một", "nhất"], "🎯"),
-        (["love", "heart", "great", "good", "happy", "yêu", "hạnh phúc", "thích"], "❤️"),
-    ]
-    def get_chunk_emoji(chunk_words):
-        if not cap_emoji:
-            return ""
-        for w in chunk_words:
-            em_ai = (w.get("ai_emoji") or "").strip()
-            if em_ai:
-                return f" {em_ai}"
-        low = " ".join(w.get("word", "").lower() for w in chunk_words)
-        for keys, em in emoji_map:
-            if any(k in low for k in keys):
-                return f" {em}"
-        return ""
-
-    def split_words_into_timed_chunks(words, max_w):
-        if not words:
-            return []
-        chunks = []
-        cur = [words[0]]
-        for w in words[1:]:
-            prev = cur[-1]
-            gap = w["start"] - prev["end"]
-            ends_punct = prev["word"].endswith((".", "!", "?", ";", ":")) or (
-                prev["word"].endswith(",") and len(cur) >= 2
-            )
-            if len(cur) >= max_w or gap > 0.38 or ends_punct:
-                chunks.append(cur)
-                cur = [w]
-            else:
-                cur.append(w)
-        if cur:
-            chunks.append(cur)
-        return chunks
-
-    chunk_sz = 1 if style_id == "one_punch" else (4 if is_vertical else 6)
-    all_words = []
-    for s in segs:
-        all_words.extend(s.get("words") or [])
-
-    speaker_idx = 0
-    prev_chunk_end = 0.0
-    for chunk in split_words_into_timed_chunks(all_words, chunk_sz):
-        em_tail = get_chunk_emoji(chunk)
-        chunk_start = max(0.0, chunk[0]["start"])
-        chunk_end = max(chunk_start + 0.16, min(chunk[-1]["end"] + 0.14, chunk[-1]["start"] + 0.80))
-        if prev_chunk_end > 0.0 and (chunk_start - prev_chunk_end) >= 0.65:
-            speaker_idx = 1 - speaker_idx
-        prev_chunk_end = chunk_end
-        if style_id == "one_punch":
-            w = chunk[0]
-            ws = max(0.0, w["start"])
-            we = min(w["end"] + 0.14, ws + 0.70)
-            if we <= ws + 0.04:
-                we = ws + 0.16
-            clean_w = w["word"].replace("{", "").replace("}", "").upper()
-            txt = f"{{\\fscx118\\fscy118\\t(0,120,\\fscx100\\fscy100)\\c&H0000E5FF&}}{clean_w}{em_tail}"
-            events.append(f"Dialogue: 0,{fmt_ass_ts(ws)},{fmt_ass_ts(we)},CapStyle,,0,0,0,,{txt}")
-        else:
-            for active_idx, aw in enumerate(chunk):
-                ws = max(0.0, aw["start"])
-                if active_idx + 1 < len(chunk):
-                    we = chunk[active_idx + 1]["start"]
-                else:
-                    we = min(aw["end"] + 0.14, ws + 0.80)
-                if we <= ws + 0.04:
-                    we = ws + 0.16
-                parts = []
-                for j, w in enumerate(chunk):
-                    cw = w["word"].replace("{", "").replace("}", "")
-                    if style_id in ("beasty", "popline", "roleplay"):
-                        cw = cw.upper()
-                    if j == active_idx:
-                        if style_id == "beasty":
-                            parts.append(f"{{\\c&H0000D6FF&\\fscx110\\fscy110}}{cw}{{\\c&H00FFFFFF&\\fscx100\\fscy100}}")
-                        elif style_id == "roleplay":
-                            parts.append(f"{{\\c&H00FFFFFF&\\3c&H002828E6&\\bord6.5\\fscx108\\fscy108}}{cw}{{\\c&H00FFFFFF&\\3c&H00000000&\\bord4.5\\fscx100\\fscy100}}")
-                        elif style_id == "popline":
-                            parts.append(f"{{\\c&H00FF95B8&\\3c&H00ED3A7C&\\bord5}}{cw}{{\\c&H00FFFFFF&\\3c&H00281018&\\bord3.2}}")
-                        elif style_id == "deep_diver":
-                            parts.append(f"{{\\c&H0024BFFB&}}{cw}{{\\c&H00F8FAFC&}}")
-                        else:
-                            parts.append(f"{{\\blur3\\c&H00D4EA5E&}}{cw}{{\\blur1\\c&H00FFFFFF&}}")
-                    else:
-                        parts.append(cw)
-                line_str = (" ".join(parts)) if style_id == "roleplay" else (" ".join(parts) + em_tail)
-                events.append(f"Dialogue: 0,{fmt_ass_ts(ws)},{fmt_ass_ts(we)},CapStyle,,0,0,0,,{line_str}")
-
     ass_path = os.path.join(tmp_dir, "styled_captions.ass")
-    with open(ass_path, "w", encoding="utf-8") as f:
-        f.write(header + "\n".join(events) + "\n")
+    import caption_styles as _cs
+    _cs.build_capcut_ass(
+        segs,
+        ass_path,
+        is_vertical=is_vertical,
+        style_id=style_id,
+        cap_size=cap_size,
+        cap_pos=cap_pos,
+        auto_emoji=cap_emoji,
+        play_x=play_x,
+        play_y=play_y,
+    )
 
     enc_flags = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
     enc_label = "LIBX264"
@@ -2213,7 +2106,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             return int(p[0]) * 3600.0 + int(p[1]) * 60.0 + float(p[2])
 
         cap_ev = []
-        for ev_line in events:
+        with open(ass_path, "r", encoding="utf-8", errors="replace") as _af:
+            _ass_lines = _af.read().splitlines()
+        for ev_line in _ass_lines:
             if not ev_line.startswith("Dialogue:"):
                 continue
             rest = ev_line[9:].strip()
@@ -2223,7 +2118,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             lyr = int(parts[0].strip() or "0")
             st_s, en_s = parse_ts(parts[1]), parse_ts(parts[2])
             raw_t = parts[9]
-            if lyr == 0:
+            if lyr == 1:
                 cap_ev.append((st_s, en_s, raw_t))
 
         concat_lines = []
@@ -2308,7 +2203,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         use_pil = force_pil or (not has_sub_flt)
         # 07/12/2026 (1.0.8.15): fast mode on NVENC burns captions on the GPU (no libass roundtrip).
         # The libx264 retry passes v_flags[1] == "libx264", so it never takes this branch.
-        use_cuda = (RENDER_SPEED == "fast" and enc_label == "NVENC" and len(v_flags) > 1 and v_flags[1] == "h264_nvenc" and not force_pil and cuda_overlay_available())
+        use_cuda = (not has_sub_flt) and (RENDER_SPEED == "fast" and enc_label == "NVENC" and len(v_flags) > 1 and v_flags[1] == "h264_nvenc" and not force_pil and cuda_overlay_available())
         if use_cuda and caption_state["concat_info"] is None:
             caption_state["concat_info"] = build_pil_caption_concat()
         if use_cuda and caption_state["concat_info"] is not None:
@@ -2660,7 +2555,9 @@ pub fn run_ai_dubbing_task(
     let mut voice_parts: Vec<&str> = Vec::new();
 
     const STYLE_KEYS: &[&str] = &[
-        "default", "beasty", "popline", "deep_diver", "one_punch", "glow", "roleplay", "none",
+        "default", "beasty", "hormozi", "karaoke", "marker", "roleplay", "popline",
+        "deep_diver", "one_punch", "glow", "neon_pink", "gold_luxury", "minimal_box",
+        "electric_blue", "comic_fire", "classic", "netflix", "none",
     ];
 
     let mut reuse_translation = false;
@@ -3401,98 +3298,35 @@ try:
         size_mult = 0.82 if cap_size == "small" else (1.22 if cap_size == "large" else 1.0)
         base_fs = int(round((52 if is_vert else 42) * size_mult))
 
-        if dub_cap_style in ("beasty", "popline", "deep_diver", "one_punch", "glow", "roleplay"):
-            # Render stylized dynamic word-by-word .ASS captions synced to the exact dubbed voice timeline!
-            margin_v = int(play_y * 0.44) if cap_pos == "middle" else (240 if is_vert else 85)
-            alignment = 5 if cap_pos == "middle" else 2
-
-            if dub_cap_style == "roleplay":
-                style_line = f"Style: CapStyle,Impact,{int(round(base_fs * 1.12))},&H00FFFFFF,&H00FFFFFF,&H00000000,&H85000000,-1,0,0,0,102,102,0.8,0,1,4.5,2.0,{alignment},55,55,{margin_v},1"
-            elif dub_cap_style == "popline":
-                style_line = f"Style: CapStyle,Segoe UI Black,{base_fs},&H00FFFFFF,&H00FFFFFF,&H00281018,&H90ED3A7C,-1,0,0,0,100,100,0.5,0,1,3.2,1.5,{alignment},60,60,{margin_v},1"
-            elif dub_cap_style == "deep_diver":
-                style_line = f"Style: CapStyle,Segoe UI Semibold,{base_fs},&H00F8FAFC,&H00FFFFFF,&H301E293B,&H451E293B,-1,0,0,0,100,100,0.5,0,3,14.0,0.0,{alignment},70,70,{margin_v},1"
-            elif dub_cap_style == "one_punch":
-                punch_fs = int(base_fs * 1.32)
-                style_line = f"Style: CapStyle,Impact,{punch_fs},&H0000EAFF,&H00FFFFFF,&H00000000,&H90000000,-1,0,0,0,105,105,1.2,0,1,5.0,2.5,{alignment},50,50,{margin_v},1"
-            elif dub_cap_style == "glow":
-                style_line = f"Style: CapStyle,Segoe UI Bold,{base_fs},&H00FFFFFF,&H00D4EA5E,&H00D4B814,&H60000000,-1,0,0,0,100,100,0.8,0,1,3.5,0.0,{alignment},60,60,{margin_v},1"
-            else:
-                style_line = f"Style: CapStyle,Arial Black,{base_fs},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,1.0,0,1,4.2,2.0,{alignment},60,60,{margin_v},1"
-
-            def fmt_ass_ts(sec):
-                sec = max(0.0, float(sec))
-                h = int(sec // 3600)
-                m = int((sec % 3600) // 60)
-                s = int(sec % 60)
-                cs = min(99, int(round((sec - int(sec)) * 100)))
-                return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
-
-            ass_header = f"""[Script Info]
-ScriptType: v4.00+
-PlayResX: {play_x}
-PlayResY: {play_y}
-ScaledBorderAndShadow: yes
-
-[V4+ Styles]
-Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-{style_line}
-
-[Events]
-Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-"""
-            events = []
-            chunk_sz = 1 if dub_cap_style == "one_punch" else (4 if is_vert else 6)
+        if dub_cap_style in (
+            "beasty", "hormozi", "karaoke", "marker", "roleplay", "popline",
+            "deep_diver", "one_punch", "glow", "neon_pink", "gold_luxury",
+            "minimal_box", "electric_blue", "comic_fire", "classic", "netflix"
+        ):
+            # Render CapCut-grade 2-layer dynamic .ASS captions synced to dubbed voice timeline!
+            dub_segs_for_ass = []
             for s in segs:
-                s_st = float(s.get("dub_start", s["start"]))
-                s_en = float(s.get("dub_end", s["end"]))
                 tr_txt = (s.get("trans_text") or "").strip()
                 if not tr_txt:
                     continue
-                toks = [w for w in tr_txt.split() if w]
-                if len(toks) <= 1 and len(tr_txt) > 4:
-                    toks = [tr_txt[i:i+3] for i in range(0, len(tr_txt), 3)]
-                if not toks:
-                    continue
-                dur_s = max(0.2, s_en - s_st)
-                step_w = dur_s / len(toks)
-                seg_words = [
-                    {"word": w, "start": s_st + idx_w * step_w, "end": s_st + (idx_w + 1) * step_w}
-                    for idx_w, w in enumerate(toks)
-                ]
-                for ci in range(0, len(seg_words), chunk_sz):
-                    chunk = seg_words[ci:ci+chunk_sz]
-                    if dub_cap_style == "one_punch":
-                        w = chunk[0]
-                        cw = w["word"].replace("{", "").replace("}", "").replace("\\", "").upper()
-                        txt = f"{{\\fscx118\\fscy118\\t(0,120,\\fscx100\\fscy100)\\c&H0000E5FF&}}{cw}"
-                        events.append(f"Dialogue: 0,{fmt_ass_ts(w['start'])},{fmt_ass_ts(w['end'])},CapStyle,,0,0,0,,{txt}")
-                    else:
-                        for active_idx, aw in enumerate(chunk):
-                            ws = aw["start"]
-                            we = chunk[active_idx + 1]["start"] if (active_idx + 1 < len(chunk)) else aw["end"]
-                            parts = []
-                            for j, w in enumerate(chunk):
-                                cw = w["word"].replace("{", "").replace("}", "").replace("\\", "")
-                                if dub_cap_style in ("beasty", "popline", "roleplay"):
-                                    cw = cw.upper()
-                                if j == active_idx:
-                                    if dub_cap_style == "beasty":
-                                        parts.append(f"{{\\c&H0000D6FF&\\fscx110\\fscy110}}{cw}{{\\c&H00FFFFFF&\\fscx100\\fscy100}}")
-                                    elif dub_cap_style == "roleplay":
-                                        parts.append(f"{{\\c&H00FFFFFF&\\3c&H002828E6&\\bord6.5\\fscx108\\fscy108}}{cw}{{\\c&H00FFFFFF&\\3c&H00000000&\\bord4.5\\fscx100\\fscy100}}")
-                                    elif dub_cap_style == "popline":
-                                        parts.append(f"{{\\c&H00FF95B8&\\3c&H00ED3A7C&\\bord5}}{cw}{{\\c&H00FFFFFF&\\3c&H00281018&\\bord3.2}}")
-                                    elif dub_cap_style == "deep_diver":
-                                        parts.append(f"{{\\c&H0024BFFB&}}{cw}{{\\c&H00F8FAFC&}}")
-                                    else:
-                                        parts.append(f"{{\\blur3\\c&H00D4EA5E&}}{cw}{{\\blur1\\c&H00FFFFFF&}}")
-                                else:
-                                    parts.append(cw)
-                            events.append(f"Dialogue: 0,{fmt_ass_ts(ws)},{fmt_ass_ts(we)},CapStyle,,0,0,0,,{' '.join(parts)}")
+                dub_segs_for_ass.append({
+                    "start": float(s.get("dub_start", s["start"])),
+                    "end": float(s.get("dub_end", s["end"])),
+                    "text": tr_txt,
+                })
             ass_path = os.path.join(tmp_dir, "dub_subs.ass")
-            with open(ass_path, "w", encoding="utf-8") as af:
-                af.write(ass_header + "\n".join(events) + "\n")
+            import caption_styles as _cs_dub
+            _cs_dub.build_capcut_ass(
+                dub_segs_for_ass,
+                ass_path,
+                is_vertical=is_vert,
+                style_id=dub_cap_style,
+                cap_size=cap_size,
+                cap_pos=cap_pos,
+                auto_emoji=True,
+                play_x=play_x,
+                play_y=play_y,
+            )
             vf_arg = "subtitles=dub_subs.ass"
         else:
             # 01/12/2026: the burn-in SRT and the saved sidecar SRT share
@@ -3585,7 +3419,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         def run_dub_ff(v_flags, force_pil=False):
             use_pil = force_pil or (not has_sub_flt)
             # 07/12/2026 (1.0.8.15): fast mode on NVENC burns captions on the GPU (no libass roundtrip).
-            use_cuda = (RENDER_SPEED == "fast" and enc_label == "NVENC" and len(v_flags) > 1 and v_flags[1] == "h264_nvenc" and not force_pil and cuda_overlay_available())
+            use_cuda = (not has_sub_flt) and (RENDER_SPEED == "fast" and enc_label == "NVENC" and len(v_flags) > 1 and v_flags[1] == "h264_nvenc" and not force_pil and cuda_overlay_available())
             if use_cuda and dub_state["pil_info"] is None:
                 dub_state["pil_info"] = build_dub_pil_concat()
             if use_cuda and dub_state["pil_info"] is not None:

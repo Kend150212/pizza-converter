@@ -1238,7 +1238,7 @@ centerEl.addEventListener('click', async (e) => {
       aiCfg.review_captions = !(aiCfg.review_captions !== false);
       invoke('set_ai_highlight_config', { reviewCaptions: aiCfg.review_captions }).catch(() => { });
     } else if (kind === 'review_cap_style') {
-      const seq = ['beasty', 'roleplay', 'popline', 'deep_diver', 'one_punch', 'glow', 'classic'];
+      const seq = ['beasty', 'hormozi', 'karaoke', 'marker', 'roleplay', 'popline', 'deep_diver', 'one_punch', 'glow', 'neon_pink', 'gold_luxury', 'minimal_box', 'electric_blue', 'comic_fire'];
       aiCfg.review_cap_style = seq[(seq.indexOf(aiCfg.review_cap_style || 'beasty') + 1) % seq.length];
       invoke('set_ai_highlight_config', { reviewCapStyle: aiCfg.review_cap_style }).catch(() => { });
     } else if (kind === 'review_logo_pos') {

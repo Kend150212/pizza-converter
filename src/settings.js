@@ -3893,21 +3893,37 @@ function updateAiReviewLivePreview() {
   capText.style.opacity = '1';
   const fontSize = sz === 'small' ? '10px' : (sz === 'large' ? '13px' : '11.5px');
   const styleHtml = {
-    beasty: `<span class="chip-beasty-hi" style="font-weight:900; margin-right:4px;">STORY</span><span style="color:#ffffff; font-weight:900;">RECAP · The hidden truth!</span>`,
-    roleplay: `<span class="chip-role-badge" style="font-size:9px; padding:1px 5px; border-radius:3px; margin-right:4px;">NARRATOR</span><span class="chip-role-hi" style="font-size:9px; padding:1px 5px; border-radius:3px; margin-right:4px;">TWIST</span><span style="color:#ffffff; font-weight:800;">The truth is revealed!</span>`,
-    popline: `<span class="chip-popline-hi" style="font-size:9px; padding:1px 5px; border-radius:3px; margin-right:5px;">Plot</span><span style="color:#ffffff; font-weight:800;">Climax · Secret uncovered!</span>`,
-    deep_diver: `<span class="chip-diver-hi" style="font-size:9px; padding:1px 5px; border-radius:3px; margin-right:5px;">Deep Story</span><span style="color:#67e8f9; font-weight:800;">The hidden truth is revealed!</span>`,
-    one_punch: `<span class="chip-punch-hi" style="font-size:1.15em; font-weight:900; margin-right:5px;">SHOCK!</span><span style="color:#f87171; font-weight:900;">The secret was revealed!</span>`,
-    glow: `<span class="chip-glow-hi" style="font-weight:900; margin-right:4px;">Neon Vibe</span><span style="color:#22d3ee; text-shadow:0 0 8px #22d3ee; font-weight:800;">· Truth is finally out!</span>`,
+    beasty: `<span style="color:#ffd600; font-weight:900; margin-right:4px;">STORY</span><span style="color:#ffffff; font-weight:900;">RECAP · The hidden truth!</span>`,
+    hormozi: `<span style="color:#22ff66; font-weight:900; margin-right:4px;">BIG</span><span style="color:#ffffff; font-weight:900;">WIN · Stop scrolling now!</span>`,
+    karaoke: `<span style="color:#ffc800; font-weight:900; margin-right:4px;">WATCH</span><span style="color:#e2e8f0; font-weight:900;">THIS MOMENT!</span>`,
+    marker: `<span style="background:#ffe100; color:#111418; padding:1px 5px; border-radius:3px; font-weight:900; margin-right:5px;">IDEA</span><span style="color:#ffffff; font-weight:900;">The real truth!</span>`,
+    roleplay: `<span style="background:#e62828; color:#fff; padding:1px 5px; border-radius:3px; font-weight:900; margin-right:5px;">TWIST</span><span style="color:#ffffff; font-weight:800;">The truth is revealed!</span>`,
+    popline: `<span style="color:#ff9ec8; font-weight:900; text-shadow:0 0 2px #ff2e88; margin-right:5px;">POP</span><span style="color:#ffffff; font-weight:900; text-shadow:0 0 2px #ff2e88;">Secret uncovered!</span>`,
+    deep_diver: `<span style="color:#38bdf8; font-weight:800; margin-right:5px;">Deep Story</span><span style="color:#f8fafc; font-weight:700;">The hidden truth is revealed!</span>`,
+    one_punch: `<span style="color:#ffe600; font-size:1.15em; font-weight:900;">SHOCK!</span>`,
+    glow: `<span style="color:#ffffff; text-shadow:0 0 8px #2dd4bf; font-weight:900;">Neon Glow · Truth revealed!</span>`,
+    neon_pink: `<span style="color:#ffe0f7; text-shadow:0 0 8px #ff4fd8; font-weight:900;">NEON PINK · Watch this!</span>`,
+    gold_luxury: `<span style="color:#f5c542; font-weight:800; margin-right:4px;">Gold</span><span style="color:#f8f3eb; font-weight:700;">Editorial story recap.</span>`,
+    minimal_box: `<span style="color:#ffffff; font-weight:600;">Classic Cinema · The hidden truth is revealed.</span>`,
+    electric_blue: `<span style="color:#00c8ff; font-weight:900; margin-right:4px;">FAST</span><span style="color:#ffffff; font-weight:900;">ACTION · Watch closely!</span>`,
+    comic_fire: `<span style="color:#ff5500; font-weight:900; margin-right:4px;">FIRE</span><span style="color:#ffffff; font-weight:900;">TAKE · Unbelievable moment!</span>`,
     classic: `<span style="color:#f8fafc; font-weight:700;">Classic Cinema · The hidden truth is revealed.</span>`,
   };
   const styleBoxCss = {
     beasty: 'background:rgba(0,0,0,0.65); border-radius:8px; padding:4px 10px;',
-    roleplay: 'background:rgba(15,23,42,0.92); border:1px solid rgba(56,189,248,0.45); border-radius:8px; padding:4px 10px;',
-    popline: 'background:rgba(59,7,100,0.88); border:1px solid rgba(244,114,182,0.45); border-radius:8px; padding:4px 10px;',
-    deep_diver: 'background:rgba(8,51,68,0.88); border:1px solid rgba(103,232,249,0.5); border-radius:8px; padding:4px 10px;',
-    one_punch: 'background:rgba(0,0,0,0.65); border-radius:8px; padding:4px 10px;',
-    glow: 'background:rgba(20,10,30,0.85); border:1px solid rgba(217,70,239,0.45); border-radius:8px; padding:4px 10px;',
+    hormozi: 'background:rgba(0,0,0,0.68); border-radius:8px; padding:4px 10px;',
+    karaoke: 'background:rgba(15,23,42,0.78); border-radius:8px; padding:4px 10px;',
+    marker: 'background:rgba(15,23,42,0.82); border-radius:8px; padding:4px 10px;',
+    roleplay: 'background:rgba(15,23,42,0.92); border-radius:8px; padding:4px 10px;',
+    popline: 'background:rgba(40,10,24,0.85); border-radius:8px; padding:4px 10px;',
+    deep_diver: 'background:rgba(15,29,43,0.92); border:1px solid rgba(56,189,248,0.35); border-radius:6px; padding:4px 10px;',
+    one_punch: 'background:rgba(0,0,0,0.65); border-radius:8px; padding:4px 12px;',
+    glow: 'background:rgba(10,24,28,0.85); border:1px solid rgba(45,212,191,0.45); border-radius:8px; padding:4px 10px;',
+    neon_pink: 'background:rgba(28,8,28,0.88); border:1px solid rgba(255,79,216,0.45); border-radius:8px; padding:4px 10px;',
+    gold_luxury: 'background:rgba(15,15,20,0.85); border-radius:6px; padding:4px 10px;',
+    minimal_box: 'background:rgba(0,0,0,0.72); border-radius:4px; padding:3px 9px;',
+    electric_blue: 'background:rgba(6,18,38,0.86); border-radius:8px; padding:4px 10px;',
+    comic_fire: 'background:rgba(24,10,6,0.85); border-radius:8px; padding:4px 10px;',
     classic: 'background:rgba(0,0,0,0.72); border-radius:6px; padding:3px 9px;',
   };
   capText.innerHTML = styleHtml[style] || styleHtml.beasty;
@@ -9489,12 +9505,12 @@ refreshAutoMontageTab();
       // Merge richer live labels from convert-progress events
       const merged = items.map(t => {
         if (t.kind === 'convert') {
-          const rich = liveConvertTasks.get(t.task_id) || liveConvertTasks.get(t.target);
+          const rich = liveConvertTasks.get(t.task_id);
           if (rich) {
             return {
               ...t,
-              title: rich.title || t.title,
-              percent: rich.percent ?? t.percent,
+              title: (t.title && t.title !== `Running: ${t.target}`) ? t.title : (rich.title || t.title),
+              percent: Math.max(t.percent || 0, rich.percent || 0),
               stage: rich.current || t.stage,
             };
           }
@@ -9540,15 +9556,15 @@ refreshAutoMontageTab();
       pillDot.style.boxShadow = '0 0 8px #2dd4bf';
       if (pillText) {
         pillText.textContent = pausedCount > 0
-          ? `${runningCount} Running · ${pausedCount} Paused`
-          : `${runningCount} Running`;
+          ? `${runningCount} · ${pausedCount}P`
+          : `${runningCount} active`;
       }
     } else if (pausedCount > 0) {
       pillLbl.style.background = 'rgba(245, 158, 11, 0.18)';
       pillLbl.style.color = '#fbbf24';
       pillDot.style.background = '#f59e0b';
       pillDot.style.boxShadow = '0 0 8px rgba(245,158,11,0.5)';
-      if (pillText) pillText.textContent = `${pausedCount} Paused`;
+      if (pillText) pillText.textContent = `${pausedCount} paused`;
     } else {
       pillLbl.style.background = 'rgba(148, 163, 184, 0.16)';
       pillLbl.style.color = '#94a3b8';
