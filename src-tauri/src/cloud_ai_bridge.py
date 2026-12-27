@@ -614,53 +614,217 @@ def compute_segment_budget(dur_sec: float, lang_code: str) -> tuple[int, str]:
     return max(2, int(round(d * 3.3))), "words"
 
 
+_GENRE_VI_GUIDES = {
+    "cn_historical": (
+        "GENRE REGISTER: CHINESE HISTORICAL / WUXIA / XIANXIA / PALACE DRAMA (Cổ trang / Tiên hiệp / Kiếm hiệp / Cung đấu).\n"
+        "- Mandatory authentic Vietnamese period pronouns: 'ta / ngươi', 'tại hạ / các hạ', 'huynh / đệ / tỷ / muội / cô nương / công tử', "
+        "'vi sư / đồ nhi / sư phụ / đệ tử', 'bệ hạ / hoàng thượng / trẫm / thần thiếp / phụ hoàng / mẫu hậu / nhi thần / bản vương / lão phu'.\n"
+        "- ABSOLUTELY FORBIDDEN modern pronouns in period dialogue: NEVER use 'bạn', 'tớ', 'mình', 'cậu', 'sếp', 'ông bạn', 'bà chị'!"
+    ),
+    "cn_modern": (
+        "GENRE REGISTER: CHINESE MODERN / CEO / URBAN / FAMILY DRAMA (Ngôn tình / Tổng tài / Hiện đại / Gia đình Trung).\n"
+        "- Map Chinese honorifics accurately by relationship: 总/老板/总裁 -> 'Giám đốc / Tổng giám đốc / sếp'; "
+        "老公/老婆 -> 'anh / em' (husband/wife); 爸/妈 -> 'ba / mẹ / con'; 哥/姐 -> 'anh / chị / em'; "
+        "strangers -> 'tôi / anh / cô / chú / bác'.\n"
+        "- NEVER translate '我 / 你' blindly as robotic 'tôi / bạn' between lovers, family, colleagues, or enemies!"
+    ),
+    "us_movie": (
+        "GENRE REGISTER: AMERICAN / WESTERN MOVIE & TV SERIES (Phim Mỹ / Âu Mỹ).\n"
+        "- Use natural cinema Vietnamese matching each character pair: romantic couple -> 'anh / em'; "
+        "close friends/buddies -> 'tao / mày' (edgy/casual) or 'tớ / cậu' (gentle/teens); "
+        "parent/child -> 'bố / mẹ / con' (or 'ba / má / con'); enemies/fights -> 'tao / mày' or 'tôi / anh/hắn'; "
+        "cop/boss/military/formal -> 'tôi / sếp / chỉ huy / anh / cô'.\n"
+        "- NEVER use stiff textbook 'tôi / bạn' or awkward 'bạn đang đùa tôi à'!"
+    ),
+    "cinema": (
+        "GENRE REGISTER: CINEMA / DRAMA (Phim điện ảnh & truyền hình).\n"
+        "- Infer real relationships from dialogue tone & honorifics. Keep every character pair locked consistently across scenes "
+        "(couple 'anh/em', family 'bố/mẹ/con', boss/staff 'tôi/sếp/cậu', enemies 'tao/mày' or 'ta/ngươi' if historical). "
+        "NEVER use stiff Google-Translate 'tôi / bạn'."
+    ),
+    "vlog": (
+        "GENRE REGISTER: YOUTUBE / VLOG / CREATOR / TECH REVIEW.\n"
+        "- Speaker refers to self as 'mình' and audience as 'các bạn' (or 'anh em' for energetic gaming/tech). "
+        "Keep it warm, spoken, natural — NEVER stiff 'tôi / quý vị'."
+    ),
+    "news": (
+        "GENRE REGISTER: NEWS / BROADCAST / REPORT.\n"
+        "- Formal broadcast Vietnamese: 'chúng tôi / quý vị / khán giả', concise journalistic phrasing."
+    ),
+    "documentary": (
+        "GENRE REGISTER: DOCUMENTARY / EDUCATIONAL.\n"
+        "- Measured, authoritative narration: 'chúng ta / người xem / nhân vật', accurate terminology."
+    ),
+}
+
+
+def _detect_genre_hint(norm_cues: list, style_hint: str) -> str:
+    sh = str(style_hint or "").strip().lower()
+    if sh in _GENRE_VI_GUIDES:
+        return sh
+    if sh in ("family", "drama", "movie"):
+        return "us_movie"
+    if sh in ("formal", "report"):
+        return "news"
+    if sh in ("creator", "review"):
+        return "vlog"
+    sample = " ".join(c.get("src_text", "") for c in norm_cues[:80])
+    low = sample.lower()
+    has_cjk = bool(re.search(r"[\u4e00-\u9fff]", sample))
+    if has_cjk:
+        hist_hits = sum(1 for k in ["皇上", "陛下", "臣妾", "师父", "师兄", "弟子", "本王", "朕", "公子", "姑娘", "仙", "灵", "宗门", "殿下", "将军", "大人"] if k in sample)
+        return "cn_historical" if hist_hits >= 2 else "cn_modern"
+    hist_en = sum(1 for k in ["your majesty", "master", "sect", "cultivat", "emperor", "princess", "general", "martial", "my lord"] if k in low)
+    if hist_en >= 2:
+        return "cn_historical"
+    vlog_hits = sum(1 for k in ["subscribe", "channel", "welcome back", "in this video", "like and comment", "guys welcome"] if k in low)
+    if vlog_hits >= 2:
+        return "vlog"
+    return "cinema"
+
+
 def _build_scene_bible(norm_cues: list, target_lang_code: str, target_lang_name: str, mode: str, ai_cfg: dict, context_hint: str, style_hint: str) -> dict:
-    """Pass 1: Analyze whole-video transcript context to lock topic, tone, pronouns, and brand terms."""
+    """Pass 1: Analyze whole-video transcript to build a Character & Relationship Pronoun Matrix."""
     total = len(norm_cues)
     if total == 0:
         return {}
-    if total <= 90:
+    if total <= 120:
         sampled = norm_cues
     else:
-        step = max(1, total // 90)
-        sampled = norm_cues[::step][:90]
+        step = max(1, total // 120)
+        sampled = norm_cues[::step][:120]
 
     lines_preview = "\n".join(
-        f"[{i}] ({c['start']:.1f}s-{c['end']:.1f}s{(' ' + c['speaker']) if c.get('speaker') else ''}): {c['src_text']}"
-        for i, c in enumerate(sampled)
+        f"[{c['idx']}] ({c['start']:.1f}s-{c['end']:.1f}s{(' ' + c['speaker']) if c.get('speaker') else ''}): {c['src_text']}"
+        for c in sampled
     )
-    if len(lines_preview) > 12000:
-        lines_preview = lines_preview[:12000]
+    if len(lines_preview) > 18000:
+        lines_preview = lines_preview[:18000]
 
+    genre_key = _detect_genre_hint(norm_cues, style_hint)
     vn_pronoun_guide = ""
     if target_lang_code.lower().startswith("vi"):
         vn_pronoun_guide = (
-            "For Vietnamese (`vi`), choose authentic, natural spoken pronouns matching the real speaker relationship — "
-            "e.g., solo YouTuber/vlogger/tech reviewer -> 'mình' & 'các bạn' (or 'anh em'); "
-            "close friends/peers -> 'cậu/tớ' or 'mình/bạn'; couple/older-younger -> 'anh/em'; "
-            "formal documentary/news -> 'chúng tôi/quý vị'. NEVER use stiff robotic Google-Translate 'tôi/bạn' for casual videos!"
+            _GENRE_VI_GUIDES.get(genre_key, _GENRE_VI_GUIDES["cinema"])
+            + "\nAnalyze every recurring speaker/relationship (male/female, elder/younger, boss/subordinate, couple, parent/child, master/disciple, rivals) "
+            "and lock explicit DIRECTED pronoun pairs (`from` -> `to`: `self` / `other`) so pronouns NEVER flip mid-movie!"
         )
 
     sys_prompt = (
-        "You are an elite Netflix & YouTube Localization Director. "
-        "Read the full video dialogue transcript and output a concise JSON Localization Bible so every line is translated with 100% scene awareness."
+        "You are an elite Netflix, Chinese-Drama & YouTube Localization Director. "
+        "Read the video dialogue transcript and output a strict JSON Character & Relationship Pronoun Bible "
+        "so every single line in every batch is translated with 100% consistent speaker relationships and register."
     )
     user_prompt = (
         f"Target Language: {target_lang_name} ({target_lang_code})\n"
         f"Workflow Mode: {mode}\n"
-        f"Style / Context Hint: {style_hint or context_hint or 'Natural spoken native delivery'}\n"
+        f"Requested Genre / Style Hint: {style_hint or 'auto'} (heuristic: {genre_key})\n"
+        f"Filename Context: {context_hint}\n"
         f"{vn_pronoun_guide}\n\n"
         f"Transcript Overview ({len(sampled)} of {total} segments):\n{lines_preview}\n\n"
         "Return JSON with exact keys:\n"
-        '{\n'
-        '  "scene_summary": "1-2 sentences describing what happens in the video and the real-world domain",\n'
-        '  "spoken_tone": "e.g. energetic tech creator / warm lifestyle vlog / tense thriller drama",\n'
-        '  "pronoun_rules": "exact speaker and listener pronouns to use consistently throughout",\n'
-        '  "preserve_terms": ["BrandName", "ProductModel", "ProperNoun"]\n'
-        '}'
+        "{\n"
+        '  "detected_genre": "cn_historical | cn_modern | us_movie | cinema | vlog | news | documentary",\n'
+        '  "scene_summary": "1-2 sentences describing plot, setting, and tone",\n'
+        '  "spoken_tone": "e.g. tense wuxia drama / modern CEO romance / gritty US action / casual tech vlog",\n'
+        '  "characters": [{"id": "C1", "name": "role or name", "gender": "male/female/unknown", "status": "age or rank"}],\n'
+        '  "relationship_matrix": [{"from": "C1", "to": "C2", "self": "exact self pronoun", "other": "exact listener pronoun", "note": "brief reason"}],\n'
+        '  "pronoun_rules": "concise summary of mandatory pronoun rules across the video",\n'
+        '  "forbidden_pronouns": ["pronouns that MUST NOT appear in this genre, e.g. bạn, tớ, mình in period drama"],\n'
+        '  "preserve_terms": ["ProperNoun", "BrandName", "CharacterName"]\n'
+        "}"
     )
-    res = call_llm_json(ai_cfg, system=sys_prompt, prompt=user_prompt, max_tokens=1536, temperature=0.2, timeout=75)
+    res = call_llm_json(ai_cfg, system=sys_prompt, prompt=user_prompt, max_tokens=2048, temperature=0.15, timeout=85)
     return res if isinstance(res, dict) else {}
+
+
+def _format_bible_block(bible: dict) -> str:
+    if not bible:
+        return ""
+    preserve_str = ", ".join(str(x) for x in (bible.get("preserve_terms") or [])[:35])
+    forbidden_str = ", ".join(str(x) for x in (bible.get("forbidden_pronouns") or [])[:16])
+    chars = bible.get("characters") or []
+    rel_mat = bible.get("relationship_matrix") or []
+    char_lines = []
+    for ch in chars[:16]:
+        if isinstance(ch, dict):
+            char_lines.append(f"  * {ch.get('id','?')}: {ch.get('name','?')} ({ch.get('gender','?')}, {ch.get('status','')})")
+    rel_lines = []
+    for r in rel_mat[:24]:
+        if isinstance(r, dict):
+            rel_lines.append(
+                f"  * {r.get('from','?')} -> {r.get('to','?')}: self='{r.get('self','')}', other='{r.get('other','')}'"
+                + (f" ({r.get('note','')})" if r.get("note") else "")
+            )
+    parts = [
+        "\nGLOBAL CHARACTER & PRONOUN BIBLE (STRICTLY MANDATORY FOR EVERY LINE):",
+        f"- Detected Genre: {bible.get('detected_genre', '')}",
+        f"- Topic & Setting: {bible.get('scene_summary', '')}",
+        f"- Spoken Tone & Register: {bible.get('spoken_tone', '')}",
+    ]
+    if char_lines:
+        parts.append("- Characters:\n" + "\n".join(char_lines))
+    if rel_lines:
+        parts.append("- Directed Pronoun Matrix (NEVER flip mid-scene!):\n" + "\n".join(rel_lines))
+    if bible.get("pronoun_rules"):
+        parts.append(f"- Pronoun Rules: {bible.get('pronoun_rules', '')}")
+    if forbidden_str:
+        parts.append(f"- FORBIDDEN Pronouns (NEVER use these): {forbidden_str}")
+    if preserve_str:
+        parts.append(f"- Keep Names / Brands Consistent: {preserve_str}")
+    return "\n".join(parts) + "\n"
+
+
+def _audit_pronouns_vi(norm_cues: list, translated_map: dict, bible: dict, ai_cfg: dict, progress_cb=None) -> int:
+    """Pass 3: Fast Vietnamese pronoun consistency & forbidden-register auditor. Patches only offending lines."""
+    if not translated_map or not is_cloud_ai_usable(ai_cfg):
+        return 0
+    bible_block = _format_bible_block(bible)
+    audit_rows = [
+        {"id": c["idx"], "spk": c["speaker"], "src": c["src_text"], "tgt": translated_map[c["idx"]]}
+        for c in norm_cues
+        if c["idx"] in translated_map and c["src_text"]
+    ]
+    if len(audit_rows) < 4:
+        return 0
+    patched = 0
+    chunk_sz = 65
+    n_chunks = max(1, math.ceil(len(audit_rows) / chunk_sz))
+    sys_prompt = (
+        "You are a Senior Vietnamese Dubbing QA Editor. "
+        "Audit translated lines strictly for PRONOUN CONSISTENCY and GENRE REGISTER ONLY.\n"
+        "- Fix any line where pronouns flip inconsistently between the same speakers (e.g. 'anh/em' suddenly switching to 'tôi/bạn').\n"
+        "- Fix any forbidden/modern pronoun leak (e.g. 'bạn/tớ/mình/cậu' inside a historical Chinese drama).\n"
+        "- Fix stiff literal translationese like 'tôi yêu bạn' / 'bạn đang đùa tôi à'.\n"
+        "- Keep timing length roughly identical so voice sync stays tight.\n"
+        "- ONLY return lines that actually need fixing! If everything is already consistent, return {\"fixes\": []}."
+        f"{bible_block}"
+    )
+    for ci in range(n_chunks):
+        chunk = audit_rows[ci * chunk_sz : (ci + 1) * chunk_sz]
+        if progress_cb:
+            progress_cb(0.92 + 0.07 * (ci / float(n_chunks)), f"Cloud AI auditing Vietnamese pronouns ({ci + 1}/{n_chunks})...")
+        res = call_llm_json(
+            ai_cfg,
+            system=sys_prompt,
+            prompt=f"Audit these lines and return ONLY fixes as {{\"fixes\": [{{\"id\": <int>, \"tgt\": \"<corrected Vietnamese line>\"}}]}}:\n{json.dumps(chunk, ensure_ascii=False)}",
+            max_tokens=3072,
+            temperature=0.1,
+            timeout=75,
+        )
+        fixes = res.get("fixes") if isinstance(res, dict) else (res if isinstance(res, list) else [])
+        for fx in fixes or []:
+            if not isinstance(fx, dict):
+                continue
+            try:
+                cid = int(fx.get("id"))
+            except Exception:
+                continue
+            new_tgt = str(fx.get("tgt") or "").strip()
+            if cid in translated_map and new_tgt and new_tgt != translated_map[cid]:
+                translated_map[cid] = new_tgt
+                patched += 1
+    return patched
 
 
 def translate_timed_segments_cloud(
@@ -671,6 +835,7 @@ def translate_timed_segments_cloud(
     context_hint: str = "",
     style_hint: str = "",
     progress_cb=None,
+    save_bible_path: str = "",
 ):
     """
     Scene-aware, full-context Cloud AI timed segment translator.
@@ -723,17 +888,14 @@ def translate_timed_segments_cloud(
     bible = {}
     if len(non_empty) >= 4 or is_dub_like:
         bible = _build_scene_bible(non_empty, target_lang, target_lang_name, mode, ai_cfg, context_hint, style_hint)
+        if save_bible_path and bible:
+            try:
+                with open(save_bible_path, "w", encoding="utf-8") as _bf:
+                    json.dump(bible, _bf, ensure_ascii=False, indent=2)
+            except Exception as _be:
+                sys.stderr.write(f"[WARN] Could not save character_bible.json: {_be}\n")
 
-    bible_block = ""
-    if bible:
-        preserve_str = ", ".join(str(x) for x in (bible.get("preserve_terms") or [])[:30])
-        bible_block = (
-            f"\nGLOBAL VIDEO CONTEXT BIBLE:\n"
-            f"- Video Topic & Scene: {bible.get('scene_summary', '')}\n"
-            f"- Spoken Tone & Register: {bible.get('spoken_tone', '')}\n"
-            f"- Mandatory Pronoun Consistency: {bible.get('pronoun_rules', '')}\n"
-            f"- Proper Nouns / Brands to Keep Intact: {preserve_str}\n"
-        )
+    bible_block = _format_bible_block(bible)
 
     _, unit_label = compute_segment_budget(2.0, target_lang)
     if is_dub_like:
@@ -776,7 +938,7 @@ def translate_timed_segments_cloud(
     for b_idx in range(total_batches):
         chunk = non_empty[b_idx * batch_size : (b_idx + 1) * batch_size]
         if progress_cb:
-            frac = 0.12 + 0.82 * (b_idx / float(total_batches))
+            frac = 0.12 + 0.78 * (b_idx / float(total_batches))
             progress_cb(
                 frac,
                 f"Cloud AI translating batch {b_idx + 1}/{total_batches} to {target_lang_name}...",
@@ -800,8 +962,8 @@ def translate_timed_segments_cloud(
 
         ctx_str = ""
         if prev_tail:
-            ctx_str = "Preceding translated lines (for continuity only — do NOT re-output these):\n" + "\n".join(
-                f"- {p['src']} => {p['tgt']}" for p in prev_tail[-4:]
+            ctx_str = "Preceding translated lines (keep pronouns & tone 100% consistent — do NOT re-output):\n" + "\n".join(
+                f"- {p['src']} => {p['tgt']}" for p in prev_tail[-12:]
             ) + "\n\n"
 
         next_peek = non_empty[(b_idx + 1) * batch_size : (b_idx + 1) * batch_size + 3]
@@ -915,11 +1077,20 @@ def translate_timed_segments_cloud(
         for c in chunk:
             if c["idx"] in translated_map:
                 prev_tail.append({"src": c["src_text"], "tgt": translated_map[c["idx"]]})
-        prev_tail = prev_tail[-6:]
+        prev_tail = prev_tail[-12:]
 
     if len(translated_map) < max(1, int(len(non_empty) * 0.5)):
         # Cloud AI failed on the majority of segments -> signal caller to fall back cleanly
         return cues, False
+
+    # Pass 3: Vietnamese Pronoun & Register Consistency Audit (fixes mid-scene flips & forbidden pronouns)
+    if lc_short == "vi" and mode in ("dubbing", "subtitle", "audiogram") and len(translated_map) >= 4:
+        try:
+            n_fixed = _audit_pronouns_vi(norm_cues, translated_map, bible, ai_cfg, progress_cb=progress_cb)
+            if n_fixed > 0:
+                sys.stderr.write(f"[INFO] Pronoun Auditor refined {n_fixed} Vietnamese lines for consistency.\n")
+        except Exception as _ae:
+            sys.stderr.write(f"[WARN] Pronoun Auditor skipped: {_ae}\n")
 
     out_cues = []
     for c in norm_cues:

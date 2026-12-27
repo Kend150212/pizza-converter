@@ -2781,7 +2781,7 @@ def unify_speaker_genders(segs, dub_voice):
             s["speaker"] = "S2" if s["gender"] == "female" else "S1"
 
 def analyze_kinship_context(segs, mode):
-    if mode in ("family", "review", "formal"):
+    if mode in ("family", "review", "formal", "cn_historical", "cn_modern", "us_movie", "cinema", "vlog", "news", "documentary"):
         return mode
     full_txt = " ".join(s.get("text", "").lower() for s in segs)
     creator_clues = [
@@ -2834,7 +2834,13 @@ def adapt_vietnamese_kinship_offline(text, gender, role_mode, local_orig=""):
     if re.search(r"\blet'?s\s+go+\b", (local_orig or "").lower()):
         t = re.sub(r"\b[Hh]ãy đi nào\b", "Tuyệt vời", t)
         t = re.sub(r"\b[Cc]húng ta đi thôi\b", "Chiến thôi", t)
-    if role_mode in ("auto", "formal"):
+    if role_mode == "cn_historical":
+        t = _RE_STANDALONE_TOI_CAP.sub("Ta", t)
+        t = _RE_STANDALONE_TOI_LOW.sub("ta", t)
+        t = _RE_STANDALONE_BAN_CAP.sub("Ngươi", t)
+        t = _RE_STANDALONE_BAN_LOW.sub("ngươi", t)
+        return t
+    if role_mode in ("auto", "formal", "news", "documentary", "us_movie", "cn_modern", "cinema"):
         return t
     if role_mode == "creator":
         t = re.sub(r"\bChúng tôi\b", "Tụi mình", t)
@@ -3215,6 +3221,7 @@ try:
         # Keep the pre-translation text: the cloud bridge may return fresh
         # dicts without orig_text — the manifest still needs the original.
         cloud_orig_texts = [s.get("orig_text") or s.get("text") or "" for s in segs]
+        bible_save_path = os.path.splitext(out_path)[0] + ".character_bible.json"
         cloud_segs, used_cloud = cloud_ai_bridge.translate_timed_segments_cloud(
             segs,
             lang_code,
@@ -3223,6 +3230,7 @@ try:
             context_hint=os.path.basename(in_path),
             style_hint=dub_context,
             progress_cb=lambda frac, msg: emit_prog(35 + int(min(1.0, max(0.0, frac)) * 7), msg),
+            save_bible_path=bible_save_path,
         )
         if used_cloud and cloud_segs and len(cloud_segs) == len(segs):
             segs = cloud_segs

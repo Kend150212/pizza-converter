@@ -552,10 +552,21 @@
       </div>
 
       <div class="sp-field">
-        <div class="sp-label">Translation Tone</div>
+        <div class="sp-label-line">
+          <span class="sp-label">Genre &amp; Pronoun Register</span>
+          <span class="sp-hint">Locks character pronouns</span>
+        </div>
         <div class="sp-seg">
-          ${[['auto', 'Auto'], ['cinema', 'Cinema'], ['vlog', 'Vlog / Natural'], ['news', 'News'], ['documentary', 'Documentary']]
-            .map(([v, l]) => `<button type="button" class="sp-pill ${state.dubContext === v ? 'active' : ''}" data-sp-set="dubContext" data-val="${v}">${l}</button>`).join('')}
+          ${[
+            ['auto', 'Auto'],
+            ['us_movie', 'US Movie'],
+            ['cn_modern', 'CN Modern'],
+            ['cn_historical', 'CN Historical'],
+            ['cinema', 'Cinema'],
+            ['vlog', 'Vlog'],
+            ['documentary', 'Documentary'],
+            ['news', 'News'],
+          ].map(([v, l]) => `<button type="button" class="sp-pill ${state.dubContext === v ? 'active' : ''}" data-sp-set="dubContext" data-val="${v}">${l}</button>`).join('')}
         </div>
       </div>
 
