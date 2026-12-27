@@ -2650,11 +2650,13 @@ async function commit() {
     return;
   }
   if (fmt.id === 'ai_studio') {
-    openAiRing2('ai_studio');
+    if (typeof window.openAiSetupPanel === 'function') window.openAiSetupPanel('ai_studio');
+    else openAiRing2('ai_studio');
     return;
   }
   if (fmt.id === 'ai_review') {
-    openAiRing2('ai_review');
+    if (typeof window.openAiSetupPanel === 'function') window.openAiSetupPanel('ai_review');
+    else openAiRing2('ai_review');
     return;
   }
   if (fmt.id.startsWith('rev_pin_') || fmt.id === 'rev_custom') {
@@ -2671,11 +2673,13 @@ async function commit() {
     return;
   }
   if (fmt.id === 'ai_burn_captions') {
-    openAiRing2('ai_burn_captions');
+    if (typeof window.openAiSetupPanel === 'function') window.openAiSetupPanel('ai_burn_captions');
+    else openAiRing2('ai_burn_captions');
     return;
   }
   if (fmt.id === 'ai_dubbing') {
-    openAiRing2('ai_dubbing');
+    if (typeof window.openAiSetupPanel === 'function') window.openAiSetupPanel('ai_dubbing');
+    else openAiRing2('ai_dubbing');
     return;
   }
   if (['dub_vi', 'dub_en', 'dub_zh', 'dub_ja', 'dub_ko', 'dub_es', 'dub_fr', 'dub_custom'].includes(fmt.id)) {
@@ -3304,6 +3308,7 @@ stage.addEventListener('pointercancel', () => {
 
 // ---- events ----
 stage.addEventListener('mousemove', e => {
+  if (window._setupPanelOpen) return;
   const r = stage.getBoundingClientRect();
   setHover(pick(e.clientX - r.left, e.clientY - r.top));
   chipEl.style.left = (e.clientX - r.left + 18) + 'px';
@@ -3311,7 +3316,7 @@ stage.addEventListener('mousemove', e => {
 });
 stage.addEventListener('mouseleave', clearHover);
 stage.addEventListener('click', e => {
-  if (editMode) return;
+  if (editMode || window._setupPanelOpen) return;
   const [x, y] = stageXY(e);
   const h = pick(x, y);
   if (h && h.ring === 'out') {
@@ -3373,6 +3378,7 @@ listen('app-theme-changed', (e) => {
 });
 
 listen('radial-show', async e => {
+  if (typeof window.closeAiSetupPanel === 'function') window.closeAiSetupPanel();
   busy = false;
   inAiRing2 = false;
   ring2Mode = null;
@@ -3404,7 +3410,7 @@ listen('radial-release', () => {
 });
 
 window.addEventListener('blur', () => {
-  if (!busy && !editMode) {
+  if (!busy && !editMode && !window._setupPanelOpen) {
     cancel();
   }
 });

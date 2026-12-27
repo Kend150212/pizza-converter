@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <title>Pizza Converter</title>
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="setup-panel.css">
 </head>
 <body>
 <div id="stage">
@@ -45,6 +46,7 @@
   <div id="edit-groups" class="hidden"></div>
   <div id="sliceghost" class="hidden noptr"><span class="grip">⋮⋮</span><span id="ghost-label"></span></div>
   <div id="tapripple" class="hidden noptr"></div>
+  <div id="setup-panel" class="hidden"></div>
 </div>
 <script src="i18n.js"></script>
 <!-- External scripts only (fix 29/10): Tauri injects nonces/hashes into the
@@ -55,5 +57,6 @@
 <script src="tauri-bridge.js"></script>
 <script src="voices_catalog.js"></script>
 <script src="radial.js"></script>
+<script src="setup-panel.js"></script>
 </body>
 </html>
