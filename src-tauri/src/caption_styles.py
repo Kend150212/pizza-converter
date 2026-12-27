@@ -420,6 +420,76 @@ def normalize_words_from_segments(segments):
     return all_words
 
 
+ANIM_IDS = [
+    "auto",
+    "pop",
+    "slide_up",
+    "slam",
+    "wave",
+    "fade",
+    "typewriter",
+    "karaoke",
+    "shake",
+]
+
+FONT_CHOICES = [
+    "auto",
+    "Impact",
+    "Arial Black",
+    "Segoe UI Black",
+    "Segoe UI Bold",
+    "Bahnschrift",
+    "Trebuchet MS",
+    "Verdana",
+    "Tahoma",
+    "Franklin Gothic Medium",
+    "Georgia",
+    "Comic Sans MS",
+    "Consolas",
+]
+
+
+def _default_anim_for_style(sid, spec):
+    if spec.get("mode") == "karaoke":
+        return "karaoke"
+    if sid == "one_punch":
+        return "slam"
+    if sid in ("glow", "neon_pink"):
+        return "shake"
+    if sid in ("minimal_box", "gold_luxury"):
+        return "fade"
+    if sid == "deep_diver":
+        return "slide_up"
+    if sid in ("popline", "comic_fire"):
+        return "wave"
+    if sid == "marker":
+        return "typewriter"
+    return "pop"
+
+
+def _anim_tag(anim, spec, is_first_word_in_chunk):
+    """Return ASS inline override tags for the active word's kinetic motion."""
+    if anim == "pop":
+        return r"\fscx70\fscy70\t(0,85,\fscx118\fscy118)\t(85,155,\fscx97\fscy97)\t(155,210,\fscx100\fscy100)"
+    if anim == "slam":
+        return r"\fscx175\fscy175\blur4\t(0,95,\fscx96\fscy96\blur0)\t(95,150,\fscx100\fscy100)"
+    if anim == "wave":
+        return r"\frz-5\fscx114\fscy114\t(0,80,\frz4\fscx104\fscy104)\t(80,155,\frz0\fscx100\fscy100)"
+    if anim == "shake":
+        return r"\fscx116\fscy116\blur5\t(0,110,\fscx104\fscy104\blur0)\t(110,180,\fscx100\fscy100)"
+    if anim == "fade":
+        return r"\fscx104\fscy104\t(0,140,\fscx100\fscy100)"
+    if anim == "typewriter":
+        return r"\fscx108\fscy108\t(0,85,\fscx100\fscy100)"
+    if anim == "slide_up":
+        return r"\fscx106\fscy106\t(0,100,\fscx100\fscy100)"
+    pop = spec.get("pop")
+    if pop:
+        s0, s1, ms = pop
+        return f"\\fscx{s0}\\fscy{s0}\\t(0,{ms},\\fscx{s1}\\fscy{s1})"
+    return ""
+
+
 def build_capcut_ass(
     words_or_segments,
     ass_path,
@@ -430,14 +500,19 @@ def build_capcut_ass(
     auto_emoji=True,
     play_x=None,
     play_y=None,
+    cap_anim="auto",
+    cap_font="auto",
 ):
     """
     Generate a CapCut-grade 2-layer .ASS subtitle file at `ass_path`.
-    Accepts either a list of word dicts (`[{'word', 'start', 'end'}]`) OR
-    a list of segment dicts (`[{'start', 'end', 'text', 'words'?}]`).
+    Supports 14 styles, 9 real kinetic motion animations, and custom font overrides.
     """
     sid = resolve_style_id(style_id)
     spec = STYLE_SPECS[sid]
+
+    anim = str(cap_anim or "auto").strip().lower()
+    if anim not in ANIM_IDS or anim == "auto":
+        anim = _default_anim_for_style(sid, spec)
 
     if play_x is None or play_y is None:
         play_x, play_y = (1080, 1920) if is_vertical else (1920, 1080)
@@ -449,12 +524,19 @@ def build_capcut_ass(
     if cap_pos == "middle":
         alignment = 5
         margin_v = 0
+        pos_y = play_y // 2
     else:
         alignment = 2
         margin_v = 260 if is_vertical else 88
+        pos_y = play_y - margin_v
+    pos_x = play_x // 2
 
     margin_h = 56 if is_vertical else 90
-    font_name = spec["font"]
+    raw_font = str(cap_font or "auto").strip()
+    if raw_font and raw_font.lower() != "auto":
+        font_name = raw_font.replace(",", " ")
+    else:
+        font_name = spec["font"]
     spacing = spec.get("spacing", 0.6)
     bord = spec["bord"]
     shadow = spec["shadow"]
@@ -537,6 +619,19 @@ def build_capcut_ass(
             c = _clean_word(txt)
             return c.upper() if to_upper else c
 
+        # Chunk-level motion prefix for slide_up & fade
+        chunk_s = max(0.0, chunk[0]["start"])
+        chunk_e = max(chunk_s + 0.20, min(chunk[-1]["end"] + 0.16, chunk[-1]["start"] + 0.85))
+        if anim == "slide_up":
+            chunk_prefix = f"{{\\move({pos_x},{pos_y + 42},{pos_x},{pos_y},0,185)\\fad(110,70)}}"
+            chunk_cont_prefix = f"{{\\pos({pos_x},{pos_y})}}"
+        elif anim == "fade":
+            chunk_prefix = "{\\fad(180,140)}"
+            chunk_cont_prefix = ""
+        else:
+            chunk_prefix = ""
+            chunk_cont_prefix = ""
+
         if mode == "single":
             w = chunk[0]
             ws = max(0.0, w["start"])
@@ -544,36 +639,34 @@ def build_capcut_ass(
             if we <= ws + 0.04:
                 we = ws + 0.18
             tok = _fmt(w["word"])
-            s0, s1, ms = pop or (124, 100, 100)
-            txt = f"{{\\fscx{s0}\\fscy{s0}\\t(0,{ms},\\fscx{s1}\\fscy{s1})\\c{act_col}}}{tok}{em_tail}"
+            a_tag = _anim_tag(anim, spec, True)
+            p_pfx = chunk_prefix if anim in ("slide_up", "fade") else ""
+            txt = f"{p_pfx}{{{a_tag}\\c{act_col}}}{tok}{em_tail}"
             events.append(f"Dialogue: 1,{format_ass_ts(ws)},{format_ass_ts(we)},CapFG,,0,0,0,,{txt}")
             continue
 
-        if mode == "karaoke":
-            ws = max(0.0, chunk[0]["start"])
-            we = max(ws + 0.20, min(chunk[-1]["end"] + 0.18, chunk[-1]["start"] + 0.90))
+        if mode == "karaoke" or anim == "karaoke":
+            ws = chunk_s
+            we = chunk_e
             k_parts = []
             for idx_w, w in enumerate(chunk):
                 next_s = chunk[idx_w + 1]["start"] if idx_w + 1 < len(chunk) else we
                 dur_cs = max(8, int(round((max(w["end"], next_s) - w["start"]) * 100)))
                 k_parts.append(f"{{\\kf{dur_cs}}}{_fmt(w['word'])}")
-            line_txt = " ".join(k_parts) + em_tail
-            # Swap Primary/Secondary for \kf fill: unsung=base_col, filled=act_col
-            line_txt = f"{{\\1c{act_col}\\2c{base_col}}}{line_txt}"
+            k_fill = act_col if act_col != base_col else "&H0000D6FF&"
+            line_txt = f"{chunk_prefix}{{\\1c{k_fill}\\2c{base_col}}}" + " ".join(k_parts) + em_tail
             events.append(f"Dialogue: 1,{format_ass_ts(ws)},{format_ass_ts(we)},CapFG,,0,0,0,,{line_txt}")
             continue
 
         # Phrase-level backing for Deep Diver / Cinema Box
         if layer0_kind == "phrase_box":
-            p_start = max(0.0, chunk[0]["start"])
-            p_end = max(p_start + 0.20, min(chunk[-1]["end"] + 0.16, chunk[-1]["start"] + 0.85))
             pad_x, pad_y = spec.get("box_pad", (16, 8))
             b_alpha = spec.get("box_alpha", "&H48&")
             b_col = spec["box_col"]
             plain = " ".join(_fmt(w["word"]) for w in chunk)
             events.append(
-                f"Dialogue: 0,{format_ass_ts(p_start)},{format_ass_ts(p_end)},CapBG,,0,0,0,,"
-                f"{{\\1a&HFF&\\3a{b_alpha}\\3c{b_col}\\xbord{pad_x}\\ybord{pad_y}}}{plain}"
+                f"Dialogue: 0,{format_ass_ts(chunk_s)},{format_ass_ts(chunk_e)},CapBG,,0,0,0,,"
+                f"{chunk_prefix}{{\\1a&HFF&\\3a{b_alpha}\\3c{b_col}\\xbord{pad_x}\\ybord{pad_y}}}{plain}"
             )
 
         for idx_w, aw in enumerate(chunk):
@@ -582,20 +675,29 @@ def build_capcut_ass(
             if we <= ws + 0.04:
                 we = ws + 0.16
 
+            line_pfx = chunk_prefix if idx_w == 0 else chunk_cont_prefix
             fg_parts = []
             bg_parts = []
+            a_tag = _anim_tag(anim, spec, idx_w == 0)
             for j, w_obj in enumerate(chunk):
                 tok = _fmt(w_obj["word"])
+                # Typewriter: hide future words using transparent alpha while preserving layout positions!
+                if anim == "typewriter" and j > idx_w:
+                    fg_parts.append(f"{{\\1a&HFF&\\3a&HFF&\\4a&HFF&}}{tok}{{\\1a&H00&\\3a&H00&\\4a&H00&}}")
+                    if layer0_kind == "active_box":
+                        bg_parts.append(f"{{\\1a&HFF&\\3a&HFF&}}{tok}")
+                    elif layer0_kind == "neon_halo":
+                        bg_parts.append(f"{{\\1a&HFF&\\3a&HFF&}}{tok}")
+                    continue
                 if j == idx_w:
                     act_extra = ""
                     if "act_bord" in spec:
                         act_extra += f"\\bord{spec['act_bord']}\\shad{spec.get('act_shad', 0.0)}"
                     reset_extra = f"\\bord{bord}\\shad{shadow}" if "act_bord" in spec else ""
-                    if pop:
-                        s0, s1, ms = pop
+                    if a_tag:
                         fg_parts.append(
-                            f"{{\\c{act_col}{act_extra}\\fscx{s0}\\fscy{s0}\\t(0,{ms},\\fscx{s1}\\fscy{s1})}}{tok}"
-                            f"{{\\c{base_col}{reset_extra}\\fscx100\\fscy100}}"
+                            f"{{\\c{act_col}{act_extra}{a_tag}}}{tok}"
+                            f"{{\\c{base_col}{reset_extra}\\fscx100\\fscy100\\frz0\\blur0}}"
                         )
                     else:
                         fg_parts.append(f"{{\\c{act_col}{act_extra}}}{tok}{{\\c{base_col}{reset_extra}}}")
@@ -624,10 +726,11 @@ def build_capcut_ass(
 
             if layer0_kind in ("active_box", "neon_halo") and bg_parts:
                 events.append(
-                    f"Dialogue: 0,{format_ass_ts(ws)},{format_ass_ts(we)},CapBG,,0,0,0,,{' '.join(bg_parts)}"
+                    f"Dialogue: 0,{format_ass_ts(ws)},{format_ass_ts(we)},CapBG,,0,0,0,,{line_pfx}{' '.join(bg_parts)}"
                 )
+            em_here = em_tail if (anim != "typewriter" or idx_w == len(chunk) - 1) else ""
             events.append(
-                f"Dialogue: 1,{format_ass_ts(ws)},{format_ass_ts(we)},CapFG,,0,0,0,,{' '.join(fg_parts)}{em_tail}"
+                f"Dialogue: 1,{format_ass_ts(ws)},{format_ass_ts(we)},CapFG,,0,0,0,,{line_pfx}{' '.join(fg_parts)}{em_here}"
             )
 
     with open(ass_path, "w", encoding="utf-8") as f:

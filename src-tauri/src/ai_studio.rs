@@ -2053,6 +2053,8 @@ try:
         auto_emoji=cap_emoji,
         play_x=play_x,
         play_y=play_y,
+        cap_anim=str(AI_CFG.get("cap_anim") or "auto"),
+        cap_font=str(AI_CFG.get("cap_font") or "auto"),
     )
 
     enc_flags = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
@@ -3326,6 +3328,8 @@ try:
                 auto_emoji=True,
                 play_x=play_x,
                 play_y=play_y,
+                cap_anim=str(AI_CFG.get("cap_anim") or "auto"),
+                cap_font=str(AI_CFG.get("cap_font") or "auto"),
             )
             vf_arg = "subtitles=dub_subs.ass"
         else:

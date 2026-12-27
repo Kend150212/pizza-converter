@@ -1154,7 +1154,7 @@ def split_words_into_timed_chunks(words, max_words):
     return chunks
 
 
-def build_direct_ass_subtitles(direct_segs, ass_path, is_vertical, style_id="beasty", auto_emoji=True):
+def build_direct_ass_subtitles(direct_segs, ass_path, is_vertical, style_id="beasty", auto_emoji=True, cap_anim="auto", cap_font="auto"):
     """
     Generate CapCut-grade word-by-word 2-layer .ASS subtitles directly from the true audio
     timeframe of the final cut video (`joined.mp4`) using shared `caption_styles.py`.
@@ -1169,6 +1169,8 @@ def build_direct_ass_subtitles(direct_segs, ass_path, is_vertical, style_id="bea
             cap_size="medium",
             cap_pos="bottom",
             auto_emoji=auto_emoji,
+            cap_anim=cap_anim,
+            cap_font=cap_font,
         )
         return
     except Exception as _cs_err:
@@ -1396,13 +1398,20 @@ def render_clip_with_ffmpeg(
                         })
                     direct_segs = rebuilt
             ass_path = os.path.join(tmp_dir, "captions.ass")
-            build_direct_ass_subtitles(direct_segs, ass_path, is_vertical, style_id=cap_style, auto_emoji=True)
+            build_direct_ass_subtitles(
+                direct_segs,
+                ass_path,
+                is_vertical,
+                style_id=cap_style,
+                auto_emoji=True,
+                cap_anim=str((ai_cfg or {}).get("cap_anim") or "auto"),
+                cap_font=str((ai_cfg or {}).get("cap_font") or "auto"),
+            )
             emit_prog(94, f"Burning {cap_style.upper()} captions ({enc_name.upper()})...")
             flt_chk = subprocess.run([ffmpeg_bin, "-hide_banner", "-filters"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace", creationflags=CREATE_NO_WINDOW, check=False)
             has_sub_flt = (" subtitles " in (flt_chk.stdout or ""))
-            # 07/12/2026 (1.0.8.15): fast mode on NVENC skips libass entirely -
-            # captions are pre-rendered PIL textures overlaid on the GPU.
-            use_cuda_overlay = (render_speed == "fast" and enc_name == "h264_nvenc" and detect_cuda_overlay(ffmpeg_bin))
+            # Prefer libass when available so true CapCut motion animations, karaoke sweeps & neon halos render faithfully!
+            use_cuda_overlay = (not has_sub_flt) and (render_speed == "fast" and enc_name == "h264_nvenc" and detect_cuda_overlay(ffmpeg_bin))
             sub_tail = [
                 "-c:a", "copy",
                 "-movflags", "+faststart",

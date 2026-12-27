@@ -627,11 +627,10 @@ def map_words_to_intervals(all_words, intervals):
     return mapped_words
 
 
-def generate_styled_ass(words, ass_path, style_id, is_vertical=False):
+def generate_styled_ass(words, ass_path, style_id, is_vertical=False, cap_anim="auto", cap_font="auto"):
     """
     Generates CapCut-grade kinetic 2-layer ASS subtitles using shared `caption_styles.py`.
-    Supports all 14 styles + legacy aliases (beasty, hormozi, karaoke, marker, roleplay,
-    popline, deep_diver, one_punch, glow, neon_pink, gold_luxury, minimal_box, electric_blue, comic_fire).
+    Supports all 14 styles + 9 real motion animations + custom fonts.
     """
     try:
         import caption_styles
@@ -643,6 +642,8 @@ def generate_styled_ass(words, ass_path, style_id, is_vertical=False):
             cap_size="medium",
             cap_pos="bottom",
             auto_emoji=True,
+            cap_anim=cap_anim,
+            cap_font=cap_font,
         )
         return
     except Exception as _cs_err:
@@ -1170,7 +1171,14 @@ def main():
                         ]
                 if mapped_words:
                     ass_path = os.path.join(tmp_dir, "montage_captions.ass")
-                    generate_styled_ass(mapped_words, ass_path, cap_style, is_vertical=is_vertical)
+                    generate_styled_ass(
+                        mapped_words,
+                        ass_path,
+                        cap_style,
+                        is_vertical=is_vertical,
+                        cap_anim=str((ai_cfg or {}).get("cap_anim") or "auto"),
+                        cap_font=str((ai_cfg or {}).get("cap_font") or "auto"),
+                    )
 
         # Step 6: Single-pass composite: Aspect framing + Logo + Captions
         composite_out = os.path.join(tmp_dir, "master_composite.mp4")

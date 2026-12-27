@@ -77,6 +77,12 @@ pub struct AppConfig {
     /// Show contextual emoji icons on burned captions
     #[serde(default = "default_true")]
     pub ai_cap_emoji: bool,
+    /// Dynamic caption motion animation: "auto" | "pop" | "slide_up" | "slam" | "wave" | "fade" | "typewriter" | "karaoke" | "shake"
+    #[serde(default = "default_cap_anim")]
+    pub ai_cap_anim: String,
+    /// Custom caption font family override: "auto" (style default) or installed font name
+    #[serde(default = "default_cap_font")]
+    pub ai_cap_font: String,
     /// Enable AI Video Dubbing slice on videos
     #[serde(default = "default_true")]
     pub ai_dubbing_enabled: bool,
@@ -498,6 +504,12 @@ fn default_trigger_key() -> String {
 fn default_cap_style() -> String {
     "beasty".into()
 }
+fn default_cap_anim() -> String {
+    "auto".into()
+}
+fn default_cap_font() -> String {
+    "auto".into()
+}
 fn default_cap_size() -> String {
     "medium".into()
 }
@@ -744,6 +756,8 @@ impl Default for AppConfig {
             ai_cap_pos: default_cap_pos(),
             ai_cap_lang: default_cap_lang(),
             ai_cap_emoji: true,
+            ai_cap_anim: default_cap_anim(),
+            ai_cap_font: default_cap_font(),
             ai_dubbing_enabled: true,
             ai_dubbing_cloud_only: false,
     render_speed: default_render_speed(),
@@ -1181,6 +1195,8 @@ pub fn set_ai_highlight_config(
     cap_pos: Option<String>,
     cap_lang: Option<String>,
     cap_emoji: Option<bool>,
+    cap_anim: Option<String>,
+    cap_font: Option<String>,
     dubbing_enabled: Option<bool>,
     dubbing_cloud_only: Option<bool>,
     render_speed: Option<String>,
@@ -1277,6 +1293,18 @@ pub fn set_ai_highlight_config(
     }
     if let Some(v) = cap_emoji {
         cfg.ai_cap_emoji = v;
+    }
+    if let Some(v) = cap_anim {
+        let cleaned = v.trim().to_lowercase();
+        if !cleaned.is_empty() {
+            cfg.ai_cap_anim = cleaned;
+        }
+    }
+    if let Some(v) = cap_font {
+        let cleaned = v.trim().to_string();
+        if !cleaned.is_empty() {
+            cfg.ai_cap_font = cleaned;
+        }
     }
     if let Some(v) = dubbing_enabled {
         cfg.ai_dubbing_enabled = v;

@@ -79,6 +79,34 @@
     ],
   };
 
+  const CAP_ANIMS = [
+    { id: 'auto', label: 'Auto' },
+    { id: 'pop', label: 'Pop Bounce' },
+    { id: 'slide_up', label: 'Slide Up' },
+    { id: 'slam', label: 'Zoom Slam' },
+    { id: 'wave', label: 'Bounce Wave' },
+    { id: 'typewriter', label: 'Typewriter' },
+    { id: 'karaoke', label: 'Karaoke Fill' },
+    { id: 'shake', label: 'Pulse Glow' },
+    { id: 'fade', label: 'Smooth Fade' },
+  ];
+
+  const CAP_FONTS = [
+    { id: 'auto', label: 'Auto (Style Default)' },
+    { id: 'Impact', label: 'Impact — Bold Viral' },
+    { id: 'Arial Black', label: 'Arial Black — Hormozi' },
+    { id: 'Segoe UI Black', label: 'Segoe UI Black — Modern' },
+    { id: 'Segoe UI Bold', label: 'Segoe UI Bold — Clean' },
+    { id: 'Bahnschrift', label: 'Bahnschrift — Geometric' },
+    { id: 'Franklin Gothic Medium', label: 'Franklin Gothic — Doc' },
+    { id: 'Trebuchet MS', label: 'Trebuchet MS — Editorial' },
+    { id: 'Verdana', label: 'Verdana — Wide Clear' },
+    { id: 'Tahoma', label: 'Tahoma — Compact' },
+    { id: 'Georgia', label: 'Georgia — Serif Story' },
+    { id: 'Comic Sans MS', label: 'Comic Sans — Playful' },
+    { id: 'Consolas', label: 'Consolas — Tech Mono' },
+  ];
+
   const CAP_STYLES = [
     { id: 'beasty', label: 'Beasty', html: `<span>GO</span><span class="sp-hi-beasty">VIRAL</span>` },
     { id: 'hormozi', label: 'Hormozi', html: `<span>WIN</span><span class="sp-hi-hormozi">BIG</span>` },
@@ -155,6 +183,8 @@
     bcSize: 'medium',
     bcPos: 'bottom',
     bcEmoji: true,
+    capAnim: 'auto',
+    capFont: 'auto',
 
     subFormat: 'srt',       // srt | vtt | ass | txt
     subLangCode: 'orig',    // orig | en | vi | zh-CN | ...
@@ -280,6 +310,8 @@
     state.bcSize = aiCfg.cap_size || 'medium';
     state.bcPos = aiCfg.cap_pos || 'bottom';
     state.bcEmoji = aiCfg.cap_emoji !== false;
+    state.capAnim = aiCfg.cap_anim || 'auto';
+    state.capFont = aiCfg.cap_font || 'auto';
 
     state.agTemplate = aiCfg.ag_template || 'daily_cafe';
     state.agAspect = aiCfg.ag_aspect || '1:1';
@@ -321,15 +353,34 @@
         </button>
       `);
     }
+    const fontCss = (state.capFont && state.capFont !== 'auto') ? ` style="font-family:'${esc(state.capFont)}',sans-serif;"` : '';
     CAP_STYLES.forEach(s => {
       cards.push(`
         <button type="button" class="sp-cap-card ${activeVal === s.id ? 'active' : ''}" data-sp-set="${stateKey}" data-val="${s.id}">
-          <div class="sp-cap-preview">${s.html}</div>
+          <div class="sp-cap-preview"${fontCss}>${s.html}</div>
           <span class="sp-cap-name">${s.label}</span>
         </button>
       `);
     });
     return `<div class="sp-cap-grid">${cards.join('')}</div>`;
+  }
+
+  function renderAnimFontControls() {
+    return `
+      <div class="sp-field">
+        <div class="sp-label">Motion Animation</div>
+        <div class="sp-seg">
+          ${CAP_ANIMS.map(a => `<button type="button" class="sp-pill ${state.capAnim === a.id ? 'active' : ''}" data-sp-set="capAnim" data-val="${a.id}">${a.label}</button>`).join('')}
+        </div>
+      </div>
+
+      <div class="sp-field-row">
+        <span class="sp-label">Font Family</span>
+        <select class="sp-select" id="sp-cap-font">
+          ${CAP_FONTS.map(f => `<option value="${esc(f.id)}" ${f.id === state.capFont ? 'selected' : ''}${f.id !== 'auto' ? ` style="font-family:'${esc(f.id)}',sans-serif;"` : ''}>${esc(f.label)}</option>`).join('')}
+        </select>
+      </div>
+    `;
   }
 
   function computeEstimate() {
@@ -464,7 +515,7 @@
         <button type="button" class="sp-toggle" data-sp-toggle="captions" aria-pressed="${state.captions ? 'true' : 'false'}"><span class="sp-knob"></span></button>
       </div>
 
-      ${state.captions ? renderCapStyleGrid('capStyle', state.capStyle, false) : ''}
+      ${state.captions ? renderCapStyleGrid('capStyle', state.capStyle, false) + renderAnimFontControls() : ''}
 
       <div class="sp-field-row">
         <div>
@@ -512,6 +563,8 @@
         <div class="sp-label">Subtitle Style Preview</div>
         ${renderCapStyleGrid('dubCapStyle', state.dubCapStyle, true)}
       </div>
+
+      ${state.dubCapStyle !== 'none' ? renderAnimFontControls() : ''}
 
       ${sc && sc.exists ? `
       <div class="sp-sidecar-row">
@@ -568,7 +621,7 @@
         <button type="button" class="sp-toggle" data-sp-toggle="revCaptions" aria-pressed="${state.revCaptions ? 'true' : 'false'}"><span class="sp-knob"></span></button>
       </div>
 
-      ${state.revCaptions ? renderCapStyleGrid('revCapStyle', state.revCapStyle, false) : ''}
+      ${state.revCaptions ? renderCapStyleGrid('revCapStyle', state.revCapStyle, false) + renderAnimFontControls() : ''}
 
       <div class="sp-field-row">
         <span class="sp-label">Brand Logo Overlay</span>
@@ -583,6 +636,8 @@
         <div class="sp-label">Caption Style Preview (14 CapCut-Grade Styles)</div>
         ${renderCapStyleGrid('bcStyle', state.bcStyle, false)}
       </div>
+
+      ${renderAnimFontControls()}
 
       <div class="sp-field-row">
         <span class="sp-label">Language</span>
@@ -927,6 +982,10 @@
     });
     el.querySelector('#sp-rev-voice')?.addEventListener('change', e => { state.revVoice = e.target.value; });
     el.querySelector('#sp-bc-lang')?.addEventListener('change', e => { state.bcLang = e.target.value; });
+    el.querySelector('#sp-cap-font')?.addEventListener('change', e => {
+      state.capFont = e.target.value;
+      render();
+    });
     el.querySelector('#sp-sub-lang')?.addEventListener('change', e => {
       state.subLangCode = e.target.value;
       render();
@@ -958,7 +1017,9 @@
       aiCfg.clip_duration = state.clipDur;
       aiCfg.summary_duration = state.summaryDur;
       aiCfg.cap_style = state.capStyle;
-      if (state.remember || state.hlMode === 'ai_summary') {
+      aiCfg.cap_anim = state.capAnim;
+      aiCfg.cap_font = state.capFont;
+      if (state.remember || state.hlMode === 'ai_summary' || state.captions) {
         await invoke('set_ai_highlight_config', {
           aspect: state.aspect,
           captions: state.captions,
@@ -971,21 +1032,25 @@
           summaryDuration: state.summaryDur,
           summary_duration: state.summaryDur,
           capStyle: state.capStyle,
+          capAnim: state.capAnim,
+          capFont: state.capFont,
         }).catch(() => {});
       }
     } else if (state.mode === 'ai_dubbing') {
       aiCfg.dub_context = state.dubContext;
       aiCfg.dub_voice = state.dubVoice;
       aiCfg.dub_burn_sub = state.dubCapStyle !== 'none';
+      aiCfg.cap_anim = state.capAnim;
+      aiCfg.cap_font = state.capFont;
       if (state.dubCapStyle !== 'none') aiCfg.dub_cap_style = state.dubCapStyle;
-      if (state.remember) {
-        await invoke('set_ai_highlight_config', {
-          dubContext: state.dubContext,
-          dubVoice: state.dubVoice,
-          dubBurnSub: state.dubCapStyle !== 'none',
-          dubCapStyle: state.dubCapStyle === 'none' ? (aiCfg.dub_cap_style || 'beasty') : state.dubCapStyle,
-        }).catch(() => {});
-      }
+      await invoke('set_ai_highlight_config', {
+        dubContext: state.dubContext,
+        dubVoice: state.dubVoice,
+        dubBurnSub: state.dubCapStyle !== 'none',
+        dubCapStyle: state.dubCapStyle === 'none' ? (aiCfg.dub_cap_style || 'beasty') : state.dubCapStyle,
+        capAnim: state.capAnim,
+        capFont: state.capFont,
+      }).catch(() => {});
     } else if (state.mode === 'ai_review') {
       aiCfg.review_length = state.revLength;
       aiCfg.review_genre = state.revGenre;
@@ -993,6 +1058,8 @@
       aiCfg.review_captions = state.revCaptions;
       aiCfg.review_cap_style = state.revCapStyle;
       aiCfg.review_logo_enabled = state.revLogo;
+      aiCfg.cap_anim = state.capAnim;
+      aiCfg.cap_font = state.capFont;
       await invoke('set_ai_highlight_config', {
         reviewLength: state.revLength,
         reviewGenre: state.revGenre,
@@ -1000,6 +1067,8 @@
         reviewCaptions: state.revCaptions,
         reviewCapStyle: state.revCapStyle,
         reviewLogoEnabled: state.revLogo,
+        capAnim: state.capAnim,
+        capFont: state.capFont,
       }).catch(() => {});
     } else if (state.mode === 'ai_audiogram') {
       aiCfg.ag_template = state.agTemplate;
@@ -1052,15 +1121,17 @@
       aiCfg.cap_size = state.bcSize;
       aiCfg.cap_pos = state.bcPos;
       aiCfg.cap_emoji = state.bcEmoji;
-      if (state.remember) {
-        await invoke('set_ai_highlight_config', {
-          capStyle: state.bcStyle,
-          capLang: state.bcLang,
-          capSize: state.bcSize,
-          capPos: state.bcPos,
-          capEmoji: state.bcEmoji,
-        }).catch(() => {});
-      }
+      aiCfg.cap_anim = state.capAnim;
+      aiCfg.cap_font = state.capFont;
+      await invoke('set_ai_highlight_config', {
+        capStyle: state.bcStyle,
+        capLang: state.bcLang,
+        capSize: state.bcSize,
+        capPos: state.bcPos,
+        capEmoji: state.bcEmoji,
+        capAnim: state.capAnim,
+        capFont: state.capFont,
+      }).catch(() => {});
     }
   }
 
