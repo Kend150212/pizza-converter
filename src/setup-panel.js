@@ -448,7 +448,8 @@
     }
     if (state.mode === 'ai_audiogram') {
       const tplObj = AG_TEMPLATES.find(x => x.id === state.agTemplate) || AG_TEMPLATES[0];
-      return `Out: <b>${esc(tplObj.label)}</b> · ${esc(state.agAspect)} · Captions ${state.agCaptions ? 'ON' : 'OFF'}`;
+      const wsObj = AG_WAVE_STYLES.find(x => x.id === state.agWaveStyle) || AG_WAVE_STYLES[0];
+      return `Out: <b>${esc(tplObj.label)}</b> · ${esc(wsObj.label)} · ${esc(state.agAspect)} · Captions ${state.agCaptions ? 'ON' : 'OFF'}`;
     }
     if (state.mode === 'ai_subtitles') {
       const langObj = WORLD_LANGS.find(x => x.code === state.subLangCode) || WORLD_LANGS[0];
@@ -745,13 +746,11 @@
   function renderAudiogramBody() {
     const cards = AG_TEMPLATES.map(tpl => {
       const photoUrl = agPhotoCache[tpl.id];
-      const bgStyle = photoUrl ? `background-image:url('${photoUrl}');` : '';
+      const bgStyle = photoUrl ? `background-image:url('${photoUrl}');background-size:cover;background-position:center;` : '';
       return `
         <button type="button" class="sp-ag-card ${state.agTemplate === tpl.id ? 'active' : ''}" data-sp-set="agTemplate" data-val="${tpl.id}">
           <div class="sp-ag-thumb sp-art-${tpl.id}" style="${bgStyle}" data-ag-thumb="${tpl.id}">
-            ${tpl.photo ? '<span class="sp-ag-scrim"></span>' : ''}
-            <span class="sp-ag-badge">${esc(tpl.label)}</span>
-            <span class="sp-ag-icon">${tpl.icon}</span>
+            <span class="sp-ag-scrim"></span>
             <span class="sp-ag-wave"><i></i><i></i><i></i><i></i><i></i></span>
           </div>
           <span class="sp-ag-name">${esc(tpl.label)}</span>
@@ -760,12 +759,12 @@
     }).join('');
 
     return `
-      <div class="sp-field">
-        <div class="sp-label-line">
-          <span class="sp-label">All 14 Studio Templates</span>
-          <span class="sp-hint">Real AI Photography</span>
+      <div class="sp-field-row no-border">
+        <span class="sp-label">Aspect Ratio</span>
+        <div class="sp-seg">
+          ${[['1:1', '1:1 Square'], ['9:16', '9:16 Vertical'], ['16:9', '16:9 Wide']]
+            .map(([v, l]) => `<button type="button" class="sp-pill ${state.agAspect === v ? 'active' : ''}" data-sp-set="agAspect" data-val="${v}">${l}</button>`).join('')}
         </div>
-        <div class="sp-ag-grid">${cards}</div>
       </div>
 
       <div class="sp-field">
@@ -775,18 +774,18 @@
         </div>
       </div>
 
-      <div class="sp-field-row">
-        <span class="sp-label">Aspect Ratio</span>
-        <div class="sp-seg">
-          ${[['1:1', '1:1 Square'], ['9:16', '9:16 Reels'], ['16:9', '16:9 Wide']]
-            .map(([v, l]) => `<button type="button" class="sp-pill ${state.agAspect === v ? 'active' : ''}" data-sp-set="agAspect" data-val="${v}">${l}</button>`).join('')}
+      <div class="sp-field">
+        <div class="sp-label-line">
+          <span class="sp-label">Background Template</span>
+          <span class="sp-hint">14 Studio Photos</span>
         </div>
+        <div class="sp-ag-grid">${cards}</div>
       </div>
 
       <div class="sp-field-row">
         <div>
           <div class="sp-label">Animated Subtitles</div>
-          <div class="sp-hint">Auto-transcribe speech onto waveform video</div>
+          <div class="sp-hint">Auto-transcribe speech onto video</div>
         </div>
         <button type="button" class="sp-toggle" data-sp-toggle="agCaptions" aria-pressed="${state.agCaptions ? 'true' : 'false'}"><span class="sp-knob"></span></button>
       </div>
@@ -844,7 +843,11 @@
         if (dataUrl && typeof dataUrl === 'string') {
           agPhotoCache[tpl.id] = dataUrl;
           const thumbEl = panelEl()?.querySelector(`[data-ag-thumb="${tpl.id}"]`);
-          if (thumbEl) thumbEl.style.backgroundImage = `url('${dataUrl}')`;
+          if (thumbEl) {
+            thumbEl.style.backgroundImage = `url('${dataUrl}')`;
+            thumbEl.style.backgroundSize = 'cover';
+            thumbEl.style.backgroundPosition = 'center';
+          }
         }
       } catch (_) { }
     }
