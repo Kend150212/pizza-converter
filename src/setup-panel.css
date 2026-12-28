@@ -5,12 +5,14 @@
    ========================================================================= */
 
 #setup-panel {
-  position: absolute;
+  position: fixed;
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  width: 492px;
-  max-height: 540px;
+  width: 790px;
+  height: 558px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
   display: flex;
   flex-direction: column;
   border-radius: 16px;
@@ -19,7 +21,6 @@
   pointer-events: auto;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
-  transition: width 0.14s ease, max-height 0.14s ease;
 
   /* Dark Mode tokens */
   --sp-bg: #202024;
@@ -282,8 +283,8 @@ body.light-theme .sp-tab.active {
   outline: none;
 }
 .sp-select {
-  min-width: 170px;
-  max-width: 240px;
+  min-width: 190px;
+  max-width: 310px;
   cursor: pointer;
 }
 .sp-text-input {
@@ -456,7 +457,7 @@ body.light-theme .sp-tab.active {
 /* ── Visual Caption Style Preview Grid (Dubbing, Burn Captions, Highlight) ── */
 .sp-cap-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 6px;
 }
 
@@ -540,12 +541,7 @@ body.light-theme .sp-tab.active {
 .sp-hi-electric { color: #00c8ff; font-weight: 900; text-shadow: 0 1px 0 #000, 1px 0 0 #000, -1px 0 0 #000, 0 -1px 0 #000; }
 .sp-hi-fire { color: #ff5500; font-weight: 900; text-shadow: 0 1px 0 #000, 1px 0 0 #000, -1px 0 0 #000, 0 -1px 0 #000; }
 
-#setup-panel.sp-wide {
-  width: 790px;
-  max-height: 556px;
-}
-
-/* ── Audiogram 2-Column Studio Layout (Wide Setup Panel) ── */
+/* ── Audiogram 2-Column Studio Layout (Fixed Unified Setup Panel) ── */
 .sp-ag-split {
   display: grid;
   grid-template-columns: 1fr 252px;

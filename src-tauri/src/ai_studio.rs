@@ -4764,7 +4764,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             tpl_id=tpl,
             wave_style=_wave_style_req,
             bg_path=bg_path,
-            title=custom_title,
+            title=(title_txt or tpl.replace("_", " ").upper()),
             logo_path=logo_path,
             ass_path=_ass_for_modern,
             enc_flags=enc_flags,

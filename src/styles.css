@@ -15,12 +15,16 @@ body {
   user-select: none;
   -webkit-user-select: none;
   color: #f4f6fb;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 #stage {
   position: relative;
   width: 560px;
   height: 560px;
+  flex-shrink: 0;
 }
 
 .noptr {

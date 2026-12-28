@@ -1171,21 +1171,10 @@
     } catch (_) { }
   }
 
-  let _lastRadialWide = null;
-
-  function syncRadialSizeForMode(isWide) {
-    if (_lastRadialWide === isWide) return;
-    _lastRadialWide = isWide;
-    invoke('set_radial_window_size_cmd', isWide ? { width: 820, height: 580 } : { width: 560, height: 560 }).catch(() => {});
-  }
-
   function render() {
     const el = panelEl();
     if (!el) return;
-    const isWideAg = state.mode === 'ai_audiogram';
-    el.classList.toggle('sp-wide', isWideAg);
-    syncRadialSizeForMode(isWideAg);
-    if (!isWideAg) stopSpAgLiveLoop();
+    if (state.mode !== 'ai_audiogram') stopSpAgLiveLoop();
     const baseName = getFileBaseName();
     const audioOnly = isAudioFile();
     const imgOnly = isImageFile();
@@ -1577,11 +1566,7 @@
     const el = panelEl();
     stopSpAgLiveLoop();
     window._setupPanelOpen = false;
-    if (el) {
-      el.classList.add('hidden');
-      el.classList.remove('sp-wide');
-    }
-    syncRadialSizeForMode(false);
+    if (el) el.classList.add('hidden');
     ['ring-in', 'ring-in-hi', 'ring-out', 'ring-out-hi', 'labels', 'accents', 'center', 'hint', 'smart-pill'].forEach(id => {
       document.getElementById(id)?.classList.remove('sp-dimmed');
     });
