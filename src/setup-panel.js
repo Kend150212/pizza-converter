@@ -843,33 +843,91 @@
       ctx.roundRect(x0, pbY, Math.max(4, spanW * prog), 3, 2);
       ctx.fill();
 
-      // Optional caption preview line in platform-safe bottom zone
+      // Caption preview mirroring caption_styles.py 1:1 in platform-safe bottom zone
       if (state.agCaptions) {
-        const capColors = {
-          beasty: '#FFD600', hormozi: '#22FF66', karaoke: '#FFC800', marker: '#FFE600',
-          roleplay: '#60A5FA', popline: '#FF55AA', deep_diver: '#FFFFFF', one_punch: '#FFE600',
-          glow: '#5ED8FF', neon_pink: '#FF4FD8', gold_luxury: '#F5C542', minimal_box: '#FFFFFF',
-          electric_blue: '#38BDF8', comic_fire: '#FF7722',
+        const capSpecs = {
+          beasty:        { w1: 'GO ',     w2: 'VIRAL',  base: '#FFFFFF', act: '#FFD600', out: '#000000', outW: 3.2, box: null, glow: null, fs: 0.062, font: 'Impact, Arial Black, sans-serif' },
+          hormozi:       { w1: 'WIN ',    w2: 'BIG',    base: '#FFFFFF', act: '#22FF66', out: '#05080D', outW: 3.2, box: null, glow: null, fs: 0.062, font: 'Arial Black, sans-serif' },
+          karaoke:       { w1: 'SING ',   w2: 'NOW',    base: '#E8ECEF', act: '#FFC800', out: '#121822', outW: 2.8, box: null, glow: null, fs: 0.060, font: 'Segoe UI Black, Arial Black, sans-serif', swap: true },
+          marker:        { w1: 'BIG ',    w2: 'IDEA',   base: '#FFFFFF', act: '#111418', out: '#0A0D12', outW: 2.6, box: 'active', boxCol: '#FFE100', fs: 0.058, font: 'Segoe UI Black, Arial Black, sans-serif' },
+          roleplay:      { w1: 'WAIT ',   w2: 'NOW',    base: '#FFFFFF', act: '#FFFFFF', out: '#000000', outW: 2.6, box: 'active', boxCol: '#E62828', fs: 0.060, font: 'Impact, Arial Black, sans-serif' },
+          popline:       { w1: 'SO ',     w2: 'CLEAN',  base: '#FFFFFF', act: '#FF9EC8', out: '#FF2E88', outW: 3.6, box: null, glow: '#480D2B', fs: 0.060, font: 'Segoe UI Black, Arial Black, sans-serif' },
+          deep_diver:    { w1: 'Stay ',   w2: 'Focus',  base: '#F8FAFC', act: '#38BDF8', out: '#1E293B', outW: 1.0, box: 'phrase', boxCol: 'rgba(15,29,43,0.78)', border: 'rgba(56,189,248,0.45)', fs: 0.054, font: 'Segoe UI, sans-serif' },
+          one_punch:     { w1: '',        w2: 'BOOM!',  base: '#FFE600', act: '#FFE600', out: '#000000', outW: 3.6, box: null, glow: null, fs: 0.082, font: 'Impact, Arial Black, sans-serif' },
+          glow:          { w1: 'Pure ',   w2: 'Glow',   base: '#FFFFFF', act: '#5ED8FF', out: '#104E5E', outW: 1.6, box: null, glow: '#2DD4BF', fs: 0.058, font: 'Segoe UI, sans-serif' },
+          neon_pink:     { w1: 'GO ',     w2: 'LIVE',   base: '#FFFFFF', act: '#FF9DE8', out: '#381048', outW: 1.8, box: null, glow: '#FF4FD8', fs: 0.058, font: 'Segoe UI Black, Arial Black, sans-serif' },
+          gold_luxury:   { w1: 'True ',   w2: 'Gold',   base: '#FAF5E4', act: '#F5C542', out: '#2E1F08', outW: 2.0, box: null, glow: null, fs: 0.056, font: 'Trebuchet MS, Georgia, serif' },
+          minimal_box:   { w1: 'Clean ',  w2: 'story.', base: '#FFFFFF', act: '#FFFFFF', out: '#000000', outW: 0.0, box: 'phrase', boxCol: 'rgba(0,0,0,0.74)', fs: 0.050, font: 'Segoe UI, sans-serif' },
+          electric_blue: { w1: 'NEXT ',   w2: 'LEVEL',  base: '#FFFFFF', act: '#00C8FF', out: '#0A1628', outW: 3.0, box: null, glow: '#00C8FF', fs: 0.060, font: 'Impact, Arial Black, sans-serif' },
+          comic_fire:    { w1: 'SO ',     w2: 'HOT!',   base: '#FFF4C2', act: '#FF5500', out: '#1A0800', outW: 3.4, box: null, glow: null, fs: 0.062, font: 'Impact, Arial Black, sans-serif' },
         };
-        const actCol = capColors[state.agCapStyle] || '#FFD600';
-        const cFs = Math.max(8, Math.round(Math.min(w, h) * 0.056));
-        const fam = (state.capFont && state.capFont !== 'auto') ? state.capFont : 'Impact, Arial Black, sans-serif';
-        ctx.font = `800 ${cFs}px ${fam}`;
-        const w1 = 'LIVE ';
-        const w2 = 'CAPTION';
-        const cw1 = ctx.measureText(w1).width;
-        const cw2 = ctx.measureText(w2).width;
-        const cw = cw1 + cw2;
-        const cY = isVert ? h * 0.73 : (state.agAspect === '16:9' ? h * 0.83 : h * 0.81);
-        ctx.fillStyle = 'rgba(0,0,0,0.52)';
-        ctx.beginPath();
-        ctx.roundRect((w - cw) / 2 - 6, cY - cFs * 0.70, cw + 12, cFs * 1.40, 4);
-        ctx.fill();
+        const sp = capSpecs[state.agCapStyle] || capSpecs.beasty;
+        const cFs = Math.max(9, Math.round(Math.min(w, h) * sp.fs));
+        const fam = (state.capFont && state.capFont !== 'auto') ? `'${state.capFont}', ${sp.font}` : sp.font;
+        ctx.save();
+        ctx.font = `900 ${cFs}px ${fam}`;
         ctx.textAlign = 'left';
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillText(w1, (w - cw) / 2, cY + 0.5);
-        ctx.fillStyle = actCol;
-        ctx.fillText(w2, (w - cw) / 2 + cw1, cY + 0.5);
+        ctx.textBaseline = 'middle';
+        ctx.lineJoin = 'round';
+        ctx.miterLimit = 2;
+
+        const w1 = sp.w1;
+        const w2 = sp.w2;
+        const cw1 = w1 ? ctx.measureText(w1).width : 0;
+        const cw2 = ctx.measureText(w2).width;
+        const totalW = cw1 + cw2;
+        const sx = (w - totalW) / 2;
+        const cY = isVert ? h * 0.725 : (state.agAspect === '16:9' ? h * 0.825 : h * 0.805);
+
+        // Phrase box (Deep Diver / Cinema)
+        if (sp.box === 'phrase') {
+          ctx.fillStyle = sp.boxCol;
+          ctx.beginPath();
+          ctx.roundRect(sx - 8, cY - cFs * 0.76, totalW + 16, cFs * 1.52, 5);
+          ctx.fill();
+          if (sp.border) {
+            ctx.strokeStyle = sp.border;
+            ctx.lineWidth = 1;
+            ctx.stroke();
+          }
+        }
+        // Active word pill box (Marker / Roleplay)
+        if (sp.box === 'active') {
+          ctx.fillStyle = sp.boxCol;
+          ctx.beginPath();
+          ctx.roundRect(sx + cw1 - 4, cY - cFs * 0.68, cw2 + 8, cFs * 1.36, 4);
+          ctx.fill();
+        }
+        // Optional neon glow halo
+        if (sp.glow) {
+          ctx.shadowColor = sp.glow;
+          ctx.shadowBlur = 9;
+        }
+        // Draw word 1
+        if (w1) {
+          const col1 = sp.swap ? sp.act : sp.base;
+          if (sp.outW > 0) {
+            ctx.strokeStyle = sp.out;
+            ctx.lineWidth = sp.outW;
+            ctx.strokeText(w1, sx, cY);
+          }
+          ctx.fillStyle = col1;
+          ctx.fillText(w1, sx, cY);
+        }
+        // Draw word 2
+        const col2 = sp.swap ? sp.base : sp.act;
+        if (sp.outW > 0 && sp.box !== 'active') {
+          ctx.strokeStyle = sp.out;
+          ctx.lineWidth = sp.outW;
+          ctx.strokeText(w2, sx + cw1, cY);
+        } else if (sp.box === 'active' && state.agCapStyle === 'roleplay') {
+          ctx.strokeStyle = 'rgba(0,0,0,0.4)';
+          ctx.lineWidth = 1.2;
+          ctx.strokeText(w2, sx + cw1, cY);
+        }
+        ctx.fillStyle = col2;
+        ctx.fillText(w2, sx + cw1, cY);
+        ctx.restore();
       }
 
       const grad = ctx.createLinearGradient(x0, cy, x0 + spanW, cy);
@@ -1236,6 +1294,10 @@
     else if (state.mode === 'barcode_studio') bodyHtml = renderBarcodeBody();
     else bodyHtml = renderCaptionsBody();
 
+    const prevBodyScroll = el.querySelector('.sp-body')?.scrollTop || 0;
+    const prevAgLeftScroll = el.querySelector('.sp-ag-left')?.scrollTop || 0;
+    const prevMode = el.dataset.spMode || '';
+
     el.innerHTML = `
       <div class="sp-header">
         <div class="sp-head-left">
@@ -1248,7 +1310,7 @@
         <button type="button" class="sp-close" id="sp-btn-close" title="Close">✕</button>
       </div>
       ${tabList.length > 1 ? `<div class="sp-tabs">${tabList.map(([id, lbl]) => `<button type="button" class="sp-tab ${state.mode === id ? 'active' : ''}" data-sp-tab="${id}">${lbl}</button>`).join('')}</div>` : ''}
-      <div class="sp-body">${bodyHtml}</div>
+      <div class="sp-body${state.mode === 'ai_audiogram' ? ' sp-body-ag' : ''}">${bodyHtml}</div>
       <div class="sp-footer">
         <div class="sp-est" id="sp-est-line">${computeEstimate()}</div>
         <div class="sp-actions">
@@ -1260,6 +1322,13 @@
         </div>
       </div>
     `;
+    el.dataset.spMode = state.mode;
+    if (prevMode === state.mode) {
+      const nb = el.querySelector('.sp-body');
+      if (nb && prevBodyScroll > 0) nb.scrollTop = prevBodyScroll;
+      const nal = el.querySelector('.sp-ag-left');
+      if (nal && prevAgLeftScroll > 0) nal.scrollTop = prevAgLeftScroll;
+    }
 
     el.querySelector('#sp-btn-close')?.addEventListener('click', window.closeAiSetupPanel);
     el.querySelector('#sp-btn-cancel')?.addEventListener('click', window.closeAiSetupPanel);
