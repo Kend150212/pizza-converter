@@ -2354,6 +2354,19 @@ pub fn resolve_voice_alias_or_clone(app: &tauri::AppHandle, raw: &str) -> String
             "vi-VN-HoaiMyNeural".to_string()
         }
         // 12 Curated VieNeu v3-Turbo Native Personas
+        "vi_hai_dang" | "hai_dang" | "Hải Đăng" => "Hải Đăng".to_string(),
+        "vi_thien_minh" | "thien_minh" | "Thiện Minh" => "Thiện Minh".to_string(),
+        "vi_adam_bua" | "adam_bua" | "Adam bựa" => "Adam bựa".to_string(),
+        "vi_thien_tam_duc" | "thien_tam_duc" | "Thiền Tâm Đức" => "Thiền Tâm Đức".to_string(),
+        "vi_duc_tri" | "duc_tri" | "Đức Trí" => "Đức Trí".to_string(),
+        "vi_adam" => "Adam".to_string(),
+        "vi_quoc_tuan" | "quoc_tuan" | "Quốc Tuấn" => "Quốc Tuấn".to_string(),
+        "vi_ngoc_huyen" | "ngoc_huyen" | "Ngọc Huyền" => "Ngọc Huyền".to_string(),
+        "vi_mai_anh" | "mai_anh" | "Mai Anh" => "Mai Anh".to_string(),
+        "vi_ngoc_linh" | "ngoc_linh" | "Ngọc Linh" => "Ngọc Linh".to_string(),
+        "vi_quynh_anh" | "quynh_anh" | "Quỳnh Anh" => "Quỳnh Anh".to_string(),
+        "vi_my_duyen" | "my_duyen" | "Mỹ Duyên" => "Mỹ Duyên".to_string(),
+        "vi_kim_thanh" | "kim_thanh" | "Kim Thanh" => "Kim Thanh".to_string(),
         "vi_thai_son" | "thai_son" | "Thái Sơn" => "Thái Sơn".to_string(),
         "vi_minh_duc" | "minh_duc" | "Minh Đức" => "Minh Đức".to_string(),
         "vi_truc_ly" | "truc_ly" | "Trúc Ly" => "Trúc Ly".to_string(),

@@ -57,11 +57,20 @@
 
   const VOICES_BY_LANG = {
     vi: [
-      { id: 'auto', label: 'Auto (Recommended)' },
-      { id: 'male', label: 'Male (Default)' },
-      { id: 'female', label: 'Female (Default)' },
-      { id: 'namminh', label: 'Nam Minh (Warm Male)' },
-      { id: 'hoaimy', label: 'Hoai My (Expressive Female)' },
+      { id: 'auto', label: 'Auto (VieNeu 48kHz Neural)' },
+      { id: 'male', label: 'Male — Hai Dang (North Natural)' },
+      { id: 'female', label: 'Female — Truc Ly (North Natural)' },
+      { id: 'vi_hai_dang', label: 'Hai Dang (North · Natural Male)' },
+      { id: 'vi_thien_minh', label: 'Thien Minh (North · Story Male)' },
+      { id: 'vi_adam_bua', label: 'Adam (North · Playful Casual)' },
+      { id: 'vi_thai_son', label: 'Thai Son (South · Story Male)' },
+      { id: 'vi_duc_tri', label: 'Duc Tri (South · Narrative Male)' },
+      { id: 'vi_quang_son', label: 'Quang Son (Central · Natural Male)' },
+      { id: 'vi_truc_ly', label: 'Truc Ly (North · Natural Female)' },
+      { id: 'vi_ngoc_huyen', label: 'Ngoc Huyen (North · Warm Female)' },
+      { id: 'vi_thuc_doan', label: 'Thuc Doan (South · Story Female)' },
+      { id: 'vi_my_duyen', label: 'My Duyen (South · Narrative Female)' },
+      { id: 'vi_ngoc_tran', label: 'Ngoc Tran (Central · Natural Female)' },
     ],
     en: [
       { id: 'auto', label: 'Auto (Recommended)' },

@@ -304,23 +304,49 @@ LANG_DEFAULT_EDGE_VOICES: Dict[str, Dict[str, str]] = {
     "tr": {"male": "tr-TR-AhmetNeural", "female": "tr-TR-EmelNeural"},
 }
 
-# Mapping of all Vietnamese Curated Persona IDs & Display Aliases -> VieNeu v3 Turbo preset names
+# Mapping of all 25 Vietnamese Curated Persona IDs & Display Aliases -> VieNeu v3 Turbo (48kHz) preset names
 VIENEU_PERSONA_MAP: Dict[str, Dict[str, Any]] = {
+    "vi_hai_dang": {"vieneu": "Hải Đăng", "edge": "vi-VN-NamMinhNeural", "gender": "male"},
+    "vi_thien_minh": {"vieneu": "Thiện Minh", "edge": "vi-VN-NamMinhNeural", "gender": "male"},
+    "vi_adam_bua": {"vieneu": "Adam bựa", "edge": "vi-VN-NamMinhNeural", "gender": "male"},
+    "vi_thien_tam_duc": {"vieneu": "Thiền Tâm Đức", "edge": "vi-VN-NamMinhNeural", "gender": "male"},
     "vi_thai_son": {"vieneu": "Thái Sơn", "edge": "vi-VN-NamMinhNeural", "gender": "male"},
+    "vi_duc_tri": {"vieneu": "Đức Trí", "edge": "vi-VN-NamMinhNeural", "gender": "male"},
+    "vi_adam": {"vieneu": "Adam", "edge": "vi-VN-NamMinhNeural", "gender": "male"},
+    "vi_quoc_tuan": {"vieneu": "Quốc Tuấn", "edge": "vi-VN-NamMinhNeural", "gender": "male"},
     "vi_minh_duc": {"vieneu": "Minh Đức", "edge": "vi-VN-NamMinhNeural", "gender": "male"},
-    "vi_truc_ly": {"vieneu": "Trúc Ly", "edge": "vi-VN-HoaiMyNeural", "gender": "female"},
     "vi_xuan_vinh": {"vieneu": "Xuân Vĩnh", "edge": "vi-VN-NamMinhNeural", "gender": "male"},
-    "vi_thuc_doan": {"vieneu": "Thục Đoan", "edge": "vi-VN-HoaiMyNeural", "gender": "female"},
     "vi_pham_tuyen": {"vieneu": "Phạm Tuyên", "edge": "vi-VN-NamMinhNeural", "gender": "male"},
     "vi_thanh_binh": {"vieneu": "Thanh Bình", "edge": "vi-VN-NamMinhNeural", "gender": "male"},
-    "vi_doan_trang": {"vieneu": "Đoan Trang", "edge": "vi-VN-HoaiMyNeural", "gender": "female"},
     "vi_minh_triet": {"vieneu": "Minh Triết", "edge": "vi-VN-NamMinhNeural", "gender": "male"},
-    "vi_thuy_dung": {"vieneu": "Thùy Dung", "edge": "vi-VN-HoaiMyNeural", "gender": "female"},
     "vi_quang_son": {"vieneu": "Quang Sơn", "edge": "vi-VN-NamMinhNeural", "gender": "male"},
+    "vi_truc_ly": {"vieneu": "Trúc Ly", "edge": "vi-VN-HoaiMyNeural", "gender": "female"},
+    "vi_ngoc_huyen": {"vieneu": "Ngọc Huyền", "edge": "vi-VN-HoaiMyNeural", "gender": "female"},
+    "vi_mai_anh": {"vieneu": "Mai Anh", "edge": "vi-VN-HoaiMyNeural", "gender": "female"},
+    "vi_ngoc_linh": {"vieneu": "Ngọc Linh", "edge": "vi-VN-HoaiMyNeural", "gender": "female"},
+    "vi_doan_trang": {"vieneu": "Đoan Trang", "edge": "vi-VN-HoaiMyNeural", "gender": "female"},
+    "vi_quynh_anh": {"vieneu": "Quỳnh Anh", "edge": "vi-VN-HoaiMyNeural", "gender": "female"},
+    "vi_thuc_doan": {"vieneu": "Thục Đoan", "edge": "vi-VN-HoaiMyNeural", "gender": "female"},
+    "vi_my_duyen": {"vieneu": "Mỹ Duyên", "edge": "vi-VN-HoaiMyNeural", "gender": "female"},
+    "vi_kim_thanh": {"vieneu": "Kim Thanh", "edge": "vi-VN-HoaiMyNeural", "gender": "female"},
+    "vi_thuy_dung": {"vieneu": "Thùy Dung", "edge": "vi-VN-HoaiMyNeural", "gender": "female"},
     "vi_ngoc_tran": {"vieneu": "Ngọc Trân", "edge": "vi-VN-HoaiMyNeural", "gender": "female"},
 }
 
 VIENEU_NAME_LOOKUP: Dict[str, str] = {
+    "hải đăng": "Hải Đăng", "hai dang": "Hải Đăng",
+    "thiện minh": "Thiện Minh", "thien minh": "Thiện Minh",
+    "adam bựa": "Adam bựa", "adam bua": "Adam bựa",
+    "thiền tâm đức": "Thiền Tâm Đức", "thien tam duc": "Thiền Tâm Đức",
+    "đức trí": "Đức Trí", "duc tri": "Đức Trí",
+    "adam": "Adam",
+    "quốc tuấn": "Quốc Tuấn", "quoc tuan": "Quốc Tuấn",
+    "ngọc huyền": "Ngọc Huyền", "ngoc huyen": "Ngọc Huyền",
+    "mai anh": "Mai Anh", "mai anh": "Mai Anh",
+    "ngọc linh": "Ngọc Linh", "ngoc linh": "Ngọc Linh",
+    "quỳnh anh": "Quỳnh Anh", "quynh anh": "Quỳnh Anh",
+    "mỹ duyên": "Mỹ Duyên", "my duyen": "Mỹ Duyên",
+    "kim thanh": "Kim Thanh", "kim thanh": "Kim Thanh",
     "thái sơn": "Thái Sơn", "thai son": "Thái Sơn", "sơn": "Quang Sơn",
     "minh đức": "Minh Đức", "minh duc": "Minh Đức", "đức": "Minh Đức",
     "trúc ly": "Trúc Ly", "truc ly": "Trúc Ly", "ly": "Trúc Ly",
@@ -901,7 +927,7 @@ def resolve_voice_spec(
 
     if vs_low in VIENEU_NAME_LOOKUP:
         vn_name = VIENEU_NAME_LOOKUP[vs_low]
-        is_fem = vn_name in ("Trúc Ly", "Thục Đoan", "Đoan Trang", "Thùy Dung", "Ngọc Trân")
+        is_fem = vn_name in ("Trúc Ly", "Thục Đoan", "Đoan Trang", "Thùy Dung", "Ngọc Trân", "Ngọc Huyền", "Mai Anh", "Ngọc Linh", "Quỳnh Anh", "Mỹ Duyên", "Kim Thanh")
         gender = "female" if is_fem else "male"
         edge_v = ("vi-VN-HoaiMyNeural" if is_fem else "vi-VN-NamMinhNeural") if lc == "vi" else LANG_DEFAULT_EDGE_VOICES.get(lc, LANG_DEFAULT_EDGE_VOICES["en"])[gender]
         return {
@@ -929,16 +955,20 @@ def resolve_voice_spec(
         # Adapt English-only voice if synthesizing Vietnamese
         if lc == "vi" and edge_v.startswith("en-") and "Multilingual" not in edge_v:
             edge_v = "vi-VN-HoaiMyNeural" if gender == "female" else "vi-VN-NamMinhNeural"
+        # Auto-upgrade Vietnamese legacy aliases (`namminh`/`hoaimy`) to expressive 48kHz VieNeu v3 Turbo
+        auto_vn_preset = None
+        if lc == "vi":
+            auto_vn_preset = "Trúc Ly" if gender == "female" else "Hải Đăng"
         return {
             "is_clone": False,
             "profile": None,
             "profile_path": None,
             "id": clean_alias,
-            "name": clean_alias,
+            "name": auto_vn_preset or clean_alias,
             "gender": gender,
             "lang": lc,
             "edge_voice": edge_v,
-            "vieneu_voice": None,
+            "vieneu_voice": auto_vn_preset,
             "ref_audio_path": None,
             "vieneu_npz_path": None,
             "pitch_shift_st": p_st,
@@ -968,20 +998,21 @@ def resolve_voice_spec(
             "cloud_override": cloud_override,
         }
 
-    # 6. Gender or Auto Fallback
+    # 6. Gender or Auto Fallback (auto-select expressive 48kHz VieNeu v3 Turbo for Vietnamese!)
     gender = "female" if clean_alias == "female" else "male"
     lang_pair = LANG_DEFAULT_EDGE_VOICES.get(lc, LANG_DEFAULT_EDGE_VOICES["en"])
     edge_v = lang_pair.get(gender, lang_pair["male"])
+    auto_vn_preset = ("Trúc Ly" if gender == "female" else "Hải Đăng") if lc == "vi" else None
     return {
         "is_clone": False,
         "profile": None,
         "profile_path": None,
         "id": f"{lc}_{gender}",
-        "name": edge_v,
+        "name": auto_vn_preset or edge_v,
         "gender": gender,
         "lang": lc,
         "edge_voice": edge_v,
-        "vieneu_voice": None,
+        "vieneu_voice": auto_vn_preset,
         "ref_audio_path": None,
         "vieneu_npz_path": None,
         "pitch_shift_st": 0.0,
@@ -1408,7 +1439,7 @@ def synthesize_cue_or_text(
             elif v_preset:
                 with _VIENEU_LOCK:
                     try:
-                        samples = vieneu_engine.infer(clean_text, voice=v_preset, apply_watermark=False)
+                        samples = vieneu_engine.infer(clean_text, voice=v_preset, temperature=0.88, repetition_penalty=1.2, apply_watermark=False)
                         if samples is not None and len(samples) > 0:
                             raw_source = tmp_prefix + ".vieneu.wav"
                             sf.write(raw_source, samples, int(getattr(vieneu_engine, "sample_rate", 48000)), subtype="PCM_16")
