@@ -214,6 +214,7 @@
     agAspect: '1:1',
     agWaveStyle: 'radial',
     agCaptions: true,
+    agCapStyle: 'beasty',
 
     bcdFormat: 'code128',   // code128 | ean13 | upca | code39 | ean8 | qr
     bcdLayout: 'bc_with_photo', // bc_only_png | bc_with_photo | bc_stamp_photo | bc_sheet_a4
@@ -338,6 +339,7 @@
     state.agAspect = aiCfg.ag_aspect || '1:1';
     state.agWaveStyle = aiCfg.ag_wave_style || 'radial';
     state.agCaptions = aiCfg.ag_captions !== false;
+    state.agCapStyle = aiCfg.ag_cap_style || aiCfg.cap_style || 'beasty';
 
     state.subBilingual = !!aiCfg.sub_bilingual;
 
@@ -449,7 +451,7 @@
     if (state.mode === 'ai_audiogram') {
       const tplObj = AG_TEMPLATES.find(x => x.id === state.agTemplate) || AG_TEMPLATES[0];
       const wsObj = AG_WAVE_STYLES.find(x => x.id === state.agWaveStyle) || AG_WAVE_STYLES[0];
-      return `Out: <b>${esc(tplObj.label)}</b> · ${esc(wsObj.label)} · ${esc(state.agAspect)} · Captions ${state.agCaptions ? 'ON' : 'OFF'}`;
+      return `Out: <b>${esc(tplObj.label)}</b> · ${esc(wsObj.label)} · ${esc(state.agAspect)} · Captions ${state.agCaptions ? esc(state.agCapStyle) : 'OFF'}`;
     }
     if (state.mode === 'ai_subtitles') {
       const langObj = WORLD_LANGS.find(x => x.code === state.subLangCode) || WORLD_LANGS[0];
@@ -829,8 +831,9 @@
       ctx.textBaseline = 'middle';
       ctx.fillText(titleTxt, px0 + pPadX + 7, py0 + pH / 2 + 0.5);
 
-      // Playback progress bar
-      const pbY = h * 0.90;
+      // Playback progress bar (shifted above TikTok/Reels/Shorts bottom UI on 9:16)
+      const isVert = state.agAspect === '9:16';
+      const pbY = isVert ? h * 0.795 : h * 0.90;
       ctx.fillStyle = 'rgba(255,255,255,0.24)';
       ctx.beginPath();
       ctx.roundRect(x0, pbY, spanW, 3, 2);
@@ -840,21 +843,33 @@
       ctx.roundRect(x0, pbY, Math.max(4, spanW * prog), 3, 2);
       ctx.fill();
 
-      // Optional caption preview line
+      // Optional caption preview line in platform-safe bottom zone
       if (state.agCaptions) {
-        const cFs = Math.max(7.5, Math.round(Math.min(w, h) * 0.048));
-        ctx.font = `600 ${cFs}px -apple-system, Segoe UI, sans-serif`;
-        const cTxt = '“Live animated captions…”';
-        const cw = ctx.measureText(cTxt).width;
-        const cY = h * 0.785;
-        ctx.fillStyle = 'rgba(0,0,0,0.58)';
+        const capColors = {
+          beasty: '#FFD600', hormozi: '#22FF66', karaoke: '#FFC800', marker: '#FFE600',
+          roleplay: '#60A5FA', popline: '#FF55AA', deep_diver: '#FFFFFF', one_punch: '#FFE600',
+          glow: '#5ED8FF', neon_pink: '#FF4FD8', gold_luxury: '#F5C542', minimal_box: '#FFFFFF',
+          electric_blue: '#38BDF8', comic_fire: '#FF7722',
+        };
+        const actCol = capColors[state.agCapStyle] || '#FFD600';
+        const cFs = Math.max(8, Math.round(Math.min(w, h) * 0.056));
+        const fam = (state.capFont && state.capFont !== 'auto') ? state.capFont : 'Impact, Arial Black, sans-serif';
+        ctx.font = `800 ${cFs}px ${fam}`;
+        const w1 = 'LIVE ';
+        const w2 = 'CAPTION';
+        const cw1 = ctx.measureText(w1).width;
+        const cw2 = ctx.measureText(w2).width;
+        const cw = cw1 + cw2;
+        const cY = isVert ? h * 0.73 : (state.agAspect === '16:9' ? h * 0.83 : h * 0.81);
+        ctx.fillStyle = 'rgba(0,0,0,0.52)';
         ctx.beginPath();
-        ctx.roundRect((w - cw) / 2 - 6, cY - cFs * 0.72, cw + 12, cFs * 1.44, 4);
+        ctx.roundRect((w - cw) / 2 - 6, cY - cFs * 0.70, cw + 12, cFs * 1.40, 4);
         ctx.fill();
-        ctx.fillStyle = '#f8fafc';
-        ctx.textAlign = 'center';
-        ctx.fillText(cTxt, cx, cY + 0.5);
         ctx.textAlign = 'left';
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillText(w1, (w - cw) / 2, cY + 0.5);
+        ctx.fillStyle = actCol;
+        ctx.fillText(w2, (w - cw) / 2 + cw1, cY + 0.5);
       }
 
       const grad = ctx.createLinearGradient(x0, cy, x0 + spanW, cy);
@@ -1067,10 +1082,11 @@
           <div class="sp-field-row">
             <div>
               <div class="sp-label">Animated Subtitles</div>
-              <div class="sp-hint">Auto-transcribe speech onto video</div>
+              <div class="sp-hint">Placed in platform-safe zone (above TikTok/Reels/Shorts UI)</div>
             </div>
             <button type="button" class="sp-toggle" data-sp-toggle="agCaptions" aria-pressed="${state.agCaptions ? 'true' : 'false'}"><span class="sp-knob"></span></button>
           </div>
+          ${state.agCaptions ? renderCapStyleGrid('agCapStyle', state.agCapStyle, false) + renderAnimFontControls() : ''}
         </div>
 
         <div class="sp-ag-right">
@@ -1434,11 +1450,17 @@
       aiCfg.ag_aspect = state.agAspect;
       aiCfg.ag_wave_style = state.agWaveStyle;
       aiCfg.ag_captions = state.agCaptions;
+      aiCfg.ag_cap_style = state.agCapStyle;
+      aiCfg.cap_anim = state.capAnim;
+      aiCfg.cap_font = state.capFont;
       await invoke('set_ai_highlight_config', {
         agTemplate: state.agTemplate,
         agAspect: state.agAspect,
         agWaveStyle: state.agWaveStyle,
         agCaptions: state.agCaptions,
+        agCapStyle: state.agCapStyle,
+        capAnim: state.capAnim,
+        capFont: state.capFont,
       }).catch(() => {});
     } else if (state.mode === 'ai_subtitles') {
       const langObj = WORLD_LANGS.find(x => x.code === state.subLangCode) || WORLD_LANGS[0];

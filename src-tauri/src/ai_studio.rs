@@ -4547,9 +4547,10 @@ try:
             model = None
         if model is None:
             model = WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=SAFE_CPU, num_workers=max(1, min(3, SAFE_CPU // 4)))
-        segs_gen, info = model.transcribe(tmp_wav, language=None, beam_size=2, vad_filter=False, condition_on_previous_text=False, no_speech_threshold=0.6)
+        segs_gen, info = model.transcribe(tmp_wav, language=None, beam_size=2, vad_filter=False, condition_on_previous_text=False, no_speech_threshold=0.6, word_timestamps=True)
         dur_est = max(1.0, float(getattr(info, "duration", audio_dur) or audio_dur))
         cues = []
+        raw_words = []
         last_p = -1
         for s in segs_gen:
             if getattr(s, "no_speech_prob", 0.0) > 0.85:
@@ -4561,6 +4562,10 @@ try:
             txt = (s.text or "").strip()
             if txt:
                 cues.append({"start": float(s.start), "end": float(s.end), "text": txt})
+                for _w in (getattr(s, "words", None) or []):
+                    _wt = (getattr(_w, "word", "") or "").strip()
+                    if _wt:
+                        raw_words.append({"word": _wt, "start": float(_w.start), "end": float(_w.end)})
         if translate_to and cues:
             print(f"PROGRESS:63:Translating audiogram captions -> {translate_to.upper()}...", flush=True)
             cloud_cues, used_cloud = cloud_ai_bridge.translate_timed_segments_cloud(
@@ -4657,11 +4662,44 @@ try:
             else:
                 refined_cues.append({"start": c["start"], "end": c["end"], "text": clean_t})
 
-        # Crisp text centered inside the rounded glass pill box (py0 = 80.5% to 92%, center at 86.2% -> MarginV = int(H * 0.115))
-        prim_col = "&H00FFFFFF"
-        out_col = "&H0010141C"
-        margin_v = int(H * 0.112)
-        ass_header = f"""[Script Info]
+        # Use shared CapCut-grade 14-style ASS engine positioned in platform-safe bottom zone
+        # (9:16: 24% from bottom clears TikTok/Reels/Shorts UI; 1:1: 16%; 16:9: 13%)
+        ag_cap_style = str(AI_CFG.get("ag_cap_style") or AI_CFG.get("cap_style") or "beasty").strip().lower()
+        ag_cap_anim = str(AI_CFG.get("cap_anim") or "auto").strip().lower()
+        ag_cap_font = str(AI_CFG.get("cap_font") or "auto").strip()
+        if aspect == "9:16":
+            safe_margin_v = int(H * 0.24)
+        elif aspect == "16:9":
+            safe_margin_v = int(H * 0.13)
+        else:
+            safe_margin_v = int(H * 0.16)
+
+        ass_file = os.path.join(tmp_dir, "ag_captions.ass")
+        _cap_src = cues if translate_to else (raw_words if raw_words else cues)
+        _wrote_capcut = False
+        if _cap_src:
+            try:
+                import caption_styles as _cs
+                _cs.build_capcut_ass(
+                    _cap_src,
+                    ass_file,
+                    is_vertical=(aspect == "9:16"),
+                    style_id=ag_cap_style,
+                    cap_size="medium",
+                    cap_pos="bottom",
+                    auto_emoji=True,
+                    play_x=W,
+                    play_y=H,
+                    cap_anim=ag_cap_anim,
+                    cap_font=ag_cap_font,
+                    margin_v_override=safe_margin_v,
+                )
+                _wrote_capcut = os.path.isfile(ass_file) and os.path.getsize(ass_file) > 100
+            except Exception as _cs_err:
+                sys.stderr.write(f"[WARN] Audiogram CapCut ASS fallback: {_cs_err}\n")
+
+        if not _wrote_capcut:
+            ass_header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {W}
 PlayResY: {H}
@@ -4670,26 +4708,25 @@ WrapStyle: 0
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: AgSub,Segoe UI Semibold,37,{prim_col},&H0024BFFB,{out_col},&H80000000,-1,0,0,0,100,100,0.4,0,1,2.2,1.2,2,135,135,{margin_v},1
+Style: AgSub,Segoe UI Semibold,37,&H00FFFFFF,&H0024BFFB,&H0010141C,&H80000000,-1,0,0,0,100,100,0.4,0,1,2.2,1.2,2,90,90,{safe_margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
-        ass_events = [f"Dialogue: 0,{fmt_ass(c['start'])},{fmt_ass(c['end'])},AgSub,,0,0,0,,{c['text']}" for c in refined_cues]
-        ass_file = os.path.join(tmp_dir, "ag_captions.ass")
-        with open(ass_file, "w", encoding="utf-8") as af:
-            af.write(ass_header + "\n".join(ass_events) + "\n")
+            ass_events = [f"Dialogue: 0,{fmt_ass(c['start'])},{fmt_ass(c['end'])},AgSub,,0,0,0,,{c['text']}" for c in refined_cues]
+            with open(ass_file, "w", encoding="utf-8") as af:
+                af.write(ass_header + "\n".join(ass_events) + "\n")
 
         flt_chk = subprocess.run([ffmpeg_bin, "-hide_banner", "-filters"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", creationflags=CREATE_NO_WINDOW, check=False)
         has_sub_flt = (" subtitles " in (flt_chk.stdout or ""))
-        if has_sub_flt and refined_cues:
+        if has_sub_flt and (refined_cues or _wrote_capcut):
             ass_filter = ",subtitles=ag_captions.ass"
         elif refined_cues:
             # Universal Pillow PNG concat-overlay for macOS FFmpeg builds without libass
             pill_h_sub = int(H * 0.115) if H >= 1080 else 110
             if pill_h_sub % 2 == 1:
                 pill_h_sub += 1
-            py0_sub = int(H * 0.805)
+            py0_sub = int(H * (0.70 if aspect == "9:16" else 0.77))
             f_sub = ImageFont.load_default()
             for fp in [
                 "C:/Windows/Fonts/segoeuib.ttf",

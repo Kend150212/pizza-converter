@@ -137,6 +137,9 @@ pub struct AppConfig {
     /// Burn animated subtitles onto Audiogram
     #[serde(default = "default_true")]
     pub ag_captions: bool,
+    /// Audiogram caption style ID (matches shared CapCut-grade caption_styles.py)
+    #[serde(default = "default_ag_cap_style")]
+    pub ag_cap_style: String,
     /// Optional target language to translate Audiogram captions into ("" = original)
     #[serde(default)]
     pub ag_translate_to: String,
@@ -546,6 +549,9 @@ fn default_ag_aspect() -> String {
 fn default_ag_wave_style() -> String {
     "radial".into()
 }
+fn default_ag_cap_style() -> String {
+    "beasty".into()
+}
 fn default_ag_title() -> String {
     "CONVERSATION".into()
 }
@@ -782,6 +788,7 @@ impl Default for AppConfig {
             ag_logo_path: String::new(),
             ag_bg_path: String::new(),
             ag_captions: true,
+            ag_cap_style: default_ag_cap_style(),
             ag_translate_to: String::new(),
             cloud_enabled: true,
             cloud_trigger_key: default_cloud_trigger_key(),
@@ -1222,6 +1229,7 @@ pub fn set_ai_highlight_config(
     ag_logo_path: Option<String>,
     ag_bg_path: Option<String>,
     ag_captions: Option<bool>,
+    ag_cap_style: Option<String>,
     ag_translate_to: Option<String>,
     review_enabled: Option<bool>,
     review_genre: Option<String>,
@@ -1377,6 +1385,12 @@ pub fn set_ai_highlight_config(
     }
     if let Some(v) = ag_captions {
         cfg.ag_captions = v;
+    }
+    if let Some(v) = ag_cap_style {
+        let cleaned = v.trim().to_lowercase();
+        if !cleaned.is_empty() {
+            cfg.ag_cap_style = cleaned;
+        }
     }
     if let Some(v) = ag_translate_to {
         cfg.ag_translate_to = v;

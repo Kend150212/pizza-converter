@@ -257,9 +257,9 @@ def _draw_wave_frame(frame_im, wave_style, bands_f, rms_f, t_sec, dur, tpl_id, l
     x0 = (w - span_w) // 2
     max_amp = int(min(w, h) * 0.165)
 
-    # Bottom sleek playback progress bar on every template
+    # Bottom sleek playback progress bar kept above TikTok/Reels/Shorts bottom UI danger zone on 9:16
     prog = max(0.0, min(1.0, t_sec / max(0.1, dur)))
-    pb_y = int(h * 0.90)
+    pb_y = int(h * 0.795) if h > w else int(h * 0.90)
     pb_h = max(4, int(min(w, h) * 0.006))
     dr.rounded_rectangle([x0, pb_y, x0 + span_w, pb_y + pb_h], radius=pb_h // 2, fill=(255, 255, 255, 48))
     if prog > 0.002:

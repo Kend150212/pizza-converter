@@ -502,6 +502,7 @@ def build_capcut_ass(
     play_y=None,
     cap_anim="auto",
     cap_font="auto",
+    margin_v_override=None,
 ):
     """
     Generate a CapCut-grade 2-layer .ASS subtitle file at `ass_path`.
@@ -527,7 +528,10 @@ def build_capcut_ass(
         pos_y = play_y // 2
     else:
         alignment = 2
-        margin_v = 260 if is_vertical else 88
+        if margin_v_override is not None:
+            margin_v = max(20, int(margin_v_override))
+        else:
+            margin_v = 260 if is_vertical else 88
         pos_y = play_y - margin_v
     pos_x = play_x // 2
 
