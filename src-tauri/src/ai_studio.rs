@@ -3640,11 +3640,18 @@ pub fn audiogram_tpl_from_target<'a>(ag_target: &str, default_tpl: &'a str) -> &
     }
 }
 
-/// Maps an audiogram template key to its bundled AI background photo
-/// (07/12/2026 - 1.0.8.15, Ken order): the 5 new creative templates use
-/// real AI photos as backgrounds; the 9 older templates keep code gradients.
+/// Maps ALL 14 audiogram template keys to their bundled studio AI background photos.
 pub fn audiogram_bg_filename(tpl: &str) -> Option<&'static str> {
     match tpl {
+        "daily_cafe" => Some("daily-cafe.jpg"),
+        "vinyl_vibes" => Some("vinyl-vibes.jpg"),
+        "after_dark" => Some("after-dark.jpg"),
+        "studio_pulse" => Some("studio-pulse.jpg"),
+        "sunset_drive" => Some("sunset-drive.jpg"),
+        "neon_city" => Some("neon-city.jpg"),
+        "forest_calm" => Some("forest-calm.jpg"),
+        "ocean_wave" => Some("ocean-wave.jpg"),
+        "golden_hour" => Some("golden-hour.jpg"),
         "retro_radio" => Some("retro-radio.jpg"),
         "stage_live" => Some("stage-live.jpg"),
         "news_desk" => Some("news-desk.jpg"),
@@ -3673,6 +3680,10 @@ pub fn resolve_audiogram_bg(_app: &tauri::AppHandle, tpl: &str, custom_bg: &str)
         if let Some(dir) = exe.parent() {
             candidates.push(dir.join("resources").join("audiogram-bg").join(fname));
         }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd.join("src-tauri").join("resources").join("audiogram-bg").join(fname));
+        candidates.push(cwd.join("resources").join("audiogram-bg").join(fname));
     }
     #[cfg(windows)]
     {
@@ -4736,13 +4747,42 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             enc_label = ename
             break
 
-    print(f"PROGRESS:70:Rendering animated waveform & spinning theme video ({enc_label})...", flush=True)
-    wave_col_map = {"daily_cafe": (180, 83, 9), "vinyl_vibes": (255, 255, 255), "after_dark": (253, 224, 71), "studio_pulse": (56, 189, 248), "sunset_drive": (255, 183, 77), "neon_city": (255, 45, 200), "forest_calm": (170, 230, 160), "ocean_wave": (190, 230, 250), "golden_hour": (150, 105, 45), "retro_radio": (255, 190, 90), "stage_live": (255, 210, 80), "news_desk": (255, 70, 70), "storybook_kids": (255, 120, 200), "chefs_table": (255, 140, 60)}
-    spin_map = {"vinyl_vibes": "1.8", "daily_cafe": "0.55", "after_dark": "0.35", "studio_pulse": "1.1", "sunset_drive": "0.5", "neon_city": "1.6", "forest_calm": "0.4", "ocean_wave": "0.7", "golden_hour": "0.45", "retro_radio": "0.45", "stage_live": "1.4", "news_desk": "0.9", "storybook_kids": "0.7", "chefs_table": "0.6"}
-    w_r, w_g, w_b = wave_col_map.get(tpl, (56, 189, 248))
-    spin_speed = spin_map.get(tpl, "1.1")
+    print(f"PROGRESS:70:Rendering modern animated audiogram ({str(AI_CFG.get('ag_wave_style') or 'radial').upper()} · {enc_label})...", flush=True)
     tmp_out = os.path.join(tmp_dir, "ag_rendered.mp4")
     ag_err_state = {"msg": ""}
+    _used_modern_wave = False
+    try:
+        import audiogram_wave as _agw
+        _wave_style_req = str(AI_CFG.get("ag_wave_style") or ("vinyl_spin" if tpl == "vinyl_vibes" else "radial")).strip().lower()
+        _ass_for_modern = os.path.join(tmp_dir, "ag_captions.ass") if (ass_filter and not ass_filter.startswith("__PIL_CONCAT__:") and os.path.isfile(os.path.join(tmp_dir, "ag_captions.ass"))) else ""
+        _agw.render_modern_audiogram(
+            ffmpeg_bin=ffmpeg_bin,
+            audio_path=in_path,
+            out_mp4_path=tmp_out,
+            w=W,
+            h=H,
+            tpl_id=tpl,
+            wave_style=_wave_style_req,
+            bg_path=bg_path,
+            title=custom_title,
+            logo_path=logo_path,
+            ass_path=_ass_for_modern,
+            enc_flags=enc_flags,
+            fps=24,
+            progress_cb=lambda frac: print(f"PROGRESS:{min(98, 70 + int(frac * 28))}:Rendering modern waveform ({int(frac * 100)}%)...", flush=True),
+        )
+        if os.path.isfile(tmp_out) and os.path.getsize(tmp_out) >= 2048:
+            _used_modern_wave = True
+    except Exception as _mw_err:
+        sys.stderr.write(f"[WARN] Modern audiogram fallback to legacy: {_mw_err}\n")
+
+    if _used_modern_wave:
+        pass
+    else:
+        wave_col_map = {"daily_cafe": (180, 83, 9), "vinyl_vibes": (255, 255, 255), "after_dark": (253, 224, 71), "studio_pulse": (56, 189, 248), "sunset_drive": (255, 183, 77), "neon_city": (255, 45, 200), "forest_calm": (170, 230, 160), "ocean_wave": (190, 230, 250), "golden_hour": (150, 105, 45), "retro_radio": (255, 190, 90), "stage_live": (255, 210, 80), "news_desk": (255, 70, 70), "storybook_kids": (255, 120, 200), "chefs_table": (255, 140, 60)}
+        spin_map = {"vinyl_vibes": "1.8", "daily_cafe": "0.55", "after_dark": "0.35", "studio_pulse": "1.1", "sunset_drive": "0.5", "neon_city": "1.6", "forest_calm": "0.4", "ocean_wave": "0.7", "golden_hour": "0.45", "retro_radio": "0.45", "stage_live": "1.4", "news_desk": "0.9", "storybook_kids": "0.7", "chefs_table": "0.6"}
+        w_r, w_g, w_b = wave_col_map.get(tpl, (56, 189, 248))
+        spin_speed = spin_map.get(tpl, "1.1")
 
     def run_ag_ffmpeg(v_flags, no_subs=False):
         extra_in = []
@@ -4808,11 +4848,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         if err_chunks:
             ag_err_state["msg"] = "".join(err_chunks).strip()[-400:]
 
-    run_ag_ffmpeg(enc_flags)
-    if (not os.path.isfile(tmp_out) or os.path.getsize(tmp_out) < 2048) and enc_label != "LIBX264":
-        run_ag_ffmpeg(["-c:v", "libx264", "-preset", "ultrafast", "-crf", "22", "-pix_fmt", "yuv420p"])
-    if not os.path.isfile(tmp_out) or os.path.getsize(tmp_out) < 2048:
-        run_ag_ffmpeg(["-c:v", "libx264", "-preset", "ultrafast", "-crf", "22", "-pix_fmt", "yuv420p"], no_subs=True)
+    if not _used_modern_wave:
+        run_ag_ffmpeg(enc_flags)
+        if (not os.path.isfile(tmp_out) or os.path.getsize(tmp_out) < 2048) and enc_label != "LIBX264":
+            run_ag_ffmpeg(["-c:v", "libx264", "-preset", "ultrafast", "-crf", "22", "-pix_fmt", "yuv420p"])
+        if not os.path.isfile(tmp_out) or os.path.getsize(tmp_out) < 2048:
+            run_ag_ffmpeg(["-c:v", "libx264", "-preset", "ultrafast", "-crf", "22", "-pix_fmt", "yuv420p"], no_subs=True)
 
     if os.path.isfile(tmp_out) and os.path.getsize(tmp_out) >= 1024:
         shutil.move(tmp_out, out_path)

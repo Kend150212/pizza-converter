@@ -1141,6 +1141,8 @@ async function init() {
   document.querySelectorAll('#ag-template-grid .ag-tpl-card').forEach(c => c.classList.toggle('active', c.dataset.tpl === curAgTpl));
   const curAgAsp = cfg.ag_aspect || '1:1';
   document.querySelectorAll('#ag-aspect-segmented .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.aspect === curAgAsp));
+  agCurrentWaveStyle = cfg.ag_wave_style || 'radial';
+  document.querySelectorAll('#ag-wave-style-grid .ag-ws-btn').forEach(b => b.classList.toggle('active', b.dataset.wave === agCurrentWaveStyle));
   const inpAgTitle = document.getElementById('inp-ag-title');
   if (inpAgTitle) inpAgTitle.value = cfg.ag_title || '';
   const inpAgLogo = document.getElementById('inp-ag-logo');
@@ -1947,7 +1949,30 @@ setTimeout(() => {
 // MSIX, used by the render pipeline since 1.0.8.15), but the picker only
 // showed code gradients (Ken 11:43 ET 07/12/2026). Photos arrive from the
 // backend as data URLs; any failure silently keeps the CSS gradient.
-const AG_PHOTO_TEMPLATES = ['retro_radio', 'stage_live', 'news_desk', 'storybook_kids', 'chefs_table'];
+const AG_PHOTO_TEMPLATES = [
+  'daily_cafe', 'vinyl_vibes', 'after_dark', 'studio_pulse', 'sunset_drive',
+  'neon_city', 'forest_calm', 'ocean_wave', 'golden_hour',
+  'retro_radio', 'stage_live', 'news_desk', 'storybook_kids', 'chefs_table',
+];
+const AG_PALETTES = {
+  daily_cafe: ['#f5c682', '#d98a46'],
+  vinyl_vibes: ['#ff6b4a', '#ffc456'],
+  after_dark: ['#fbcf6e', '#93c5fd'],
+  studio_pulse: ['#2dd4bf', '#38bdf8'],
+  sunset_drive: ['#ff7e5f', '#feb47b'],
+  neon_city: ['#ff4fd8', '#38bdf8'],
+  forest_calm: ['#4ade80', '#a7f3d0'],
+  ocean_wave: ['#38bdf8', '#7dd3fc'],
+  golden_hour: ['#f5c542', '#fde68a'],
+  retro_radio: ['#f5a648', '#d97706'],
+  stage_live: ['#fbbf24', '#f43f5e'],
+  news_desk: ['#38bdf8', '#ef4444'],
+  storybook_kids: ['#f472b6', '#facc15'],
+  chefs_table: ['#fb923c', '#fde047'],
+};
+let agCurrentWaveStyle = 'radial';
+let agWaveRaf = 0;
+
 const agBgPhotos = {};
 function applyAudiogramBgPhotos() {
   document.querySelectorAll('#ag-template-grid .ag-tpl-card').forEach(card => {
@@ -1955,12 +1980,226 @@ function applyAudiogramBgPhotos() {
     if (!url) return;
     const art = card.querySelector('.ag-tpl-art');
     if (!art) return;
-    art.style.backgroundImage = 'linear-gradient(rgba(0,0,0,0.28), rgba(0,0,0,0.38)), url("' + url + '")';
+    art.classList.add('has-photo');
+    art.style.backgroundImage = 'linear-gradient(rgba(6,10,18,0.22), rgba(6,10,18,0.48)), url("' + url + '")';
     art.style.backgroundSize = 'cover';
     art.style.backgroundPosition = 'center';
   });
   updateAudiogramLiveDemo();
 }
+
+function startAgLiveWaveLoop() {
+  if (agWaveRaf) return;
+  const tick = (ms) => {
+    agWaveRaf = requestAnimationFrame(tick);
+    const cv = document.getElementById('ag-wave-live-canvas');
+    if (!cv) return;
+    const view = document.getElementById('view-audiogram');
+    if (view && view.classList.contains('hidden')) return;
+    const rect = cv.getBoundingClientRect();
+    const w = Math.max(160, Math.round(rect.width || cv.width));
+    const h = Math.max(120, Math.round(rect.height || cv.height));
+    if (cv.width !== w || cv.height !== h) {
+      cv.width = w;
+      cv.height = h;
+    }
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, w, h);
+
+    const activeCard = document.querySelector('#ag-template-grid .ag-tpl-card.active');
+    const tpl = (activeCard && activeCard.dataset.tpl) || 'daily_cafe';
+    const [c1, c2] = AG_PALETTES[tpl] || ['#2dd4bf', '#38bdf8'];
+    const t = ms * 0.001;
+    const cx = w / 2, cy = h * 0.50;
+    const spanW = w * 0.78, x0 = (w - spanW) / 2;
+    const maxAmp = Math.min(w, h) * 0.165;
+    const ws = agCurrentWaveStyle || 'radial';
+
+    // Subtle playback progress bar
+    const prog = (t * 0.12) % 1.0;
+    const pbY = h * 0.92;
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.beginPath();
+    ctx.roundRect(x0, pbY, spanW, 3, 2);
+    ctx.fill();
+    ctx.fillStyle = c1;
+    ctx.beginPath();
+    ctx.roundRect(x0, pbY, Math.max(4, spanW * prog), 3, 2);
+    ctx.fill();
+
+    const grad = ctx.createLinearGradient(x0, cy, x0 + spanW, cy);
+    grad.addColorStop(0, c1);
+    grad.addColorStop(1, c2);
+
+    if (ws === 'radial' || ws === 'vinyl_spin') {
+      const baseR = Math.min(w, h) * 0.18;
+      const rms = 0.55 + 0.35 * Math.sin(t * 4.2);
+      const pulseR = baseR + rms * 5;
+      const rays = 48;
+      ctx.lineWidth = Math.max(2, Math.min(w, h) * 0.011);
+      ctx.lineCap = 'round';
+      for (let i = 0; i < rays; i++) {
+        const ang = (Math.PI * 2 * i) / rays - Math.PI / 2;
+        const val = 0.22 + 0.78 * Math.pow(Math.abs(Math.sin(i * 0.42 + t * 3.8) * Math.cos(i * 0.19 - t * 2.1)), 0.7);
+        const rLen = 6 + val * Math.min(w, h) * 0.11;
+        ctx.strokeStyle = (i % 2 === 0) ? c1 : c2;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(ang) * (pulseR + 4), cy + Math.sin(ang) * (pulseR + 4));
+        ctx.lineTo(cx + Math.cos(ang) * (pulseR + 4 + rLen), cy + Math.sin(ang) * (pulseR + 4 + rLen));
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(cx, cy, baseR, 0, Math.PI * 2);
+      ctx.fillStyle = ws === 'vinyl_spin' ? '#0e1016' : 'rgba(10,14,24,0.68)';
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = c1;
+      ctx.stroke();
+      if (ws === 'vinyl_spin') {
+        for (const f of [0.80, 0.65, 0.50]) {
+          ctx.beginPath();
+          ctx.arc(cx, cy, baseR * f, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.arc(cx, cy, baseR * 0.36, 0, Math.PI * 2);
+        ctx.fillStyle = c1;
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(cx, cy, baseR * 0.08, 0, Math.PI * 2);
+        ctx.fillStyle = '#0c0e14';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(cx, cy, baseR * 0.72, t * 2.2, t * 2.2 + 0.75);
+        ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(cx, cy, baseR * (0.42 + rms * 0.12), 0, Math.PI * 2);
+        ctx.fillStyle = c1 + '55';
+        ctx.fill();
+      }
+    } else if (ws === 'wave_line') {
+      const drawRibbon = (freq, phase, col, lw, ampMul) => {
+        ctx.beginPath();
+        for (let i = 0; i <= 72; i++) {
+          const f = i / 72;
+          const env = Math.sin(f * Math.PI);
+          const y = cy + Math.sin(f * freq + phase) * maxAmp * ampMul * env * (0.55 + 0.45 * Math.sin(t * 3.1 + f * 4));
+          if (i === 0) ctx.moveTo(x0 + f * spanW, y);
+          else ctx.lineTo(x0 + f * spanW, y);
+        }
+        ctx.strokeStyle = col;
+        ctx.lineWidth = lw;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+      };
+      ctx.save();
+      ctx.shadowBlur = 12;
+      ctx.shadowColor = c2;
+      drawRibbon(11, t * 4.5, c2, 3, 0.78);
+      ctx.shadowColor = c1;
+      drawRibbon(15, -t * 5.8, '#ffffff', 2.8, 0.96);
+      ctx.restore();
+    } else if (ws === 'dots') {
+      const n = 22;
+      for (let i = 0; i < n; i++) {
+        const f = i / (n - 1);
+        const val = 0.18 + 0.82 * Math.abs(Math.sin(f * 7.5 - t * 4.2));
+        const off = val * maxAmp * 0.75;
+        const px = x0 + f * spanW;
+        ctx.fillStyle = (i % 2 === 0) ? c1 : c2;
+        ctx.beginPath();
+        ctx.arc(px, cy - off, 3.2, 0, Math.PI * 2);
+        ctx.arc(px, cy + off, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.75)';
+        ctx.beginPath();
+        ctx.arc(px, cy, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (ws === 'progress_wave') {
+      const n = 38;
+      const bw = Math.max(2, spanW / (n * 1.9));
+      const step = spanW / n;
+      for (let i = 0; i < n; i++) {
+        const f = i / (n - 1);
+        const v = 0.25 + 0.72 * Math.abs(Math.sin(i * 0.55) * Math.cos(i * 0.22));
+        const bh = v * maxAmp * 1.4;
+        ctx.fillStyle = f <= prog ? grad : 'rgba(255,255,255,0.34)';
+        ctx.beginPath();
+        ctx.roundRect(x0 + i * step, cy - bh / 2, bw, bh, bw / 2);
+        ctx.fill();
+      }
+    } else if (ws === 'spectrum') {
+      const n = 26;
+      const bw = Math.max(3, spanW / (n * 1.7));
+      const step = spanW / n;
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x0, cy);
+      ctx.lineTo(x0 + spanW, cy);
+      ctx.stroke();
+      for (let i = 0; i < n; i++) {
+        const v = 0.20 + 0.80 * Math.abs(Math.sin(i * 0.48 + t * 4.5));
+        const bu = v * maxAmp * 0.95;
+        const bd = bu * 0.45;
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.roundRect(x0 + i * step, cy - bu, bw, bu - 1, 2);
+        ctx.fill();
+        ctx.fillStyle = c2 + '88';
+        ctx.beginPath();
+        ctx.roundRect(x0 + i * step, cy + 1, bw, bd, 2);
+        ctx.fill();
+      }
+    } else if (ws === 'mirror_bars') {
+      const n = 15;
+      const bw = Math.max(5, spanW / (n * 1.85));
+      const step = spanW / n;
+      for (let i = 0; i < n; i++) {
+        const dc = Math.abs(i - (n - 1) / 2) / ((n - 1) / 2);
+        const v = (0.28 + 0.72 * Math.abs(Math.sin(i * 0.65 - t * 4.8))) * (1 - 0.3 * dc);
+        const bh = v * maxAmp * 1.8;
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.roundRect(x0 + i * step, cy - bh / 2, bw, bh, bw / 2);
+        ctx.fill();
+      }
+    } else {
+      const n = 25;
+      const bw = Math.max(3, spanW / (n * 1.85));
+      const step = spanW / n;
+      for (let i = 0; i < n; i++) {
+        const dc = Math.abs(i - (n - 1) / 2) / ((n - 1) / 2);
+        const v = (0.22 + 0.78 * Math.abs(Math.sin(i * 0.58 + t * 5.2))) * (1 - 0.25 * dc);
+        const bh = v * maxAmp * 1.6;
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.roundRect(x0 + i * step, cy - bh / 2, bw, bh, bw / 2);
+        ctx.fill();
+      }
+    }
+  };
+  agWaveRaf = requestAnimationFrame(tick);
+}
+
+// Wire Waveform Style selector buttons
+document.querySelectorAll('#ag-wave-style-grid .ag-ws-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#ag-wave-style-grid .ag-ws-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    agCurrentWaveStyle = btn.dataset.wave || 'radial';
+    invoke('set_ai_highlight_config', { agWaveStyle: agCurrentWaveStyle }).catch(() => {});
+    updateAudiogramLiveDemo();
+  });
+});
+startAgLiveWaveLoop();
 let agBgPhotosLoaded = false;
 async function loadAudiogramBgPhotos() {
   // 07/12/2026 - 1.0.8.17: LAZY + single-flight. Called only from the

@@ -122,6 +122,9 @@ pub struct AppConfig {
     /// Audiogram aspect ratio: "1:1", "9:16", "16:9"
     #[serde(default = "default_ag_aspect")]
     pub ag_aspect: String,
+    /// Audiogram animated waveform visualizer style: "bars" | "radial" | "mirror_bars" | "wave_line" | "dots" | "spectrum" | "progress_wave" | "vinyl_spin"
+    #[serde(default = "default_ag_wave_style")]
+    pub ag_wave_style: String,
     /// Custom overlay title text on Audiogram
     #[serde(default = "default_ag_title")]
     pub ag_title: String,
@@ -540,6 +543,9 @@ fn default_ag_template() -> String {
 fn default_ag_aspect() -> String {
     "1:1".into()
 }
+fn default_ag_wave_style() -> String {
+    "radial".into()
+}
 fn default_ag_title() -> String {
     "CONVERSATION".into()
 }
@@ -771,6 +777,7 @@ impl Default for AppConfig {
             audiogram_enabled: true,
             ag_template: default_ag_template(),
             ag_aspect: default_ag_aspect(),
+            ag_wave_style: default_ag_wave_style(),
             ag_title: default_ag_title(),
             ag_logo_path: String::new(),
             ag_bg_path: String::new(),
@@ -1210,6 +1217,7 @@ pub fn set_ai_highlight_config(
     audiogram_enabled: Option<bool>,
     ag_template: Option<String>,
     ag_aspect: Option<String>,
+    ag_wave_style: Option<String>,
     ag_title: Option<String>,
     ag_logo_path: Option<String>,
     ag_bg_path: Option<String>,
@@ -1351,6 +1359,12 @@ pub fn set_ai_highlight_config(
     }
     if let Some(v) = ag_aspect {
         cfg.ag_aspect = v;
+    }
+    if let Some(v) = ag_wave_style {
+        let cleaned = v.trim().to_lowercase();
+        if !cleaned.is_empty() {
+            cfg.ag_wave_style = cleaned;
+        }
     }
     if let Some(v) = ag_title {
         cfg.ag_title = v;

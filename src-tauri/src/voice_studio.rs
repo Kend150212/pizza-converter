@@ -61,6 +61,7 @@ pub fn ensure_tts_provider_module_dir() -> Result<PathBuf, String> {
         ("tts_provider.py", include_str!("tts_provider.py")),
         ("cloud_ai_bridge.py", include_str!("cloud_ai_bridge.py")),
         ("caption_styles.py", include_str!("caption_styles.py")),
+        ("audiogram_wave.py", include_str!("audiogram_wave.py")),
     ] {
         let target = mod_dir.join(fname);
         let needs_write = match std::fs::read_to_string(&target) {

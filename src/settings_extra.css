@@ -303,11 +303,43 @@ main {
   align-content: start;
 }
 
+.ag-wave-style-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 4px;
+}
+
+.ag-ws-btn {
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.06);
+  color: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+  white-space: nowrap;
+}
+
+.ag-ws-btn:hover {
+  border-color: #0ea5e9;
+  background: rgba(14, 165, 233, 0.12);
+}
+
+.ag-ws-btn.active {
+  background: #0ea5e9;
+  border-color: #0ea5e9;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(14, 165, 233, 0.28);
+}
+
 .ag-tpl-card {
-  background: rgba(15, 23, 42, .72);
-  border: 1.5px solid rgba(255, 255, 255, .15);
+  background: rgba(15, 23, 42, 0.06);
+  border: 1.5px solid rgba(148, 163, 184, 0.28);
   border-radius: 12px;
-  padding: 7px;
+  padding: 6px;
   cursor: pointer;
   transition: all .15s ease;
   text-align: center;
@@ -316,15 +348,32 @@ main {
   height: auto !important;
 }
 
+.ag-tpl-card .ag-tpl-name {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: inherit !important;
+  opacity: 0.92;
+  padding: 2px 0 1px;
+}
+
 .ag-tpl-card:hover {
-  border-color: rgba(94, 234, 212, .6);
+  border-color: #0ea5e9;
   transform: translateY(-1px);
 }
 
 .ag-tpl-card.active {
-  border-color: #2dd4bf;
-  box-shadow: 0 0 16px rgba(45, 212, 191, .32);
-  background: rgba(45, 212, 191, .11);
+  border-color: #0ea5e9;
+  box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.22);
+  background: rgba(14, 165, 233, 0.12);
+}
+
+.ag-tpl-card.active .ag-tpl-name {
+  color: #0284c7 !important;
+  opacity: 1;
+}
+
+body:not(.light-theme) .ag-tpl-card.active .ag-tpl-name {
+  color: #38bdf8 !important;
 }
 
 .ag-tpl-art {
@@ -338,6 +387,20 @@ main {
   overflow: hidden;
   margin-bottom: 6px;
   padding: 8px;
+}
+
+.ag-tpl-art.has-photo .ag-tpl-quote,
+.ag-tpl-art.has-photo .ag-tpl-corner-ico,
+.ag-tpl-art.has-photo .ag-vinyl-disc,
+.ag-tpl-art.has-photo .ag-vinyl-tonearm {
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+}
+
+.ag-tpl-art.has-photo .ag-tpl-badge-top {
+  background: rgba(10, 14, 24, 0.68) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  backdrop-filter: blur(4px);
 }
 
 .ag-art-daily {

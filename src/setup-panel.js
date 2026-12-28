@@ -133,17 +133,28 @@
     { id: 'comic_fire', label: 'Fire', html: `<span>HOT</span><span class="sp-hi-fire">TAKE</span>` },
   ];
 
-  // All 14 Audiogram templates matching Settings exact names, icons, art & photo flags
+  const AG_WAVE_STYLES = [
+    { id: 'radial', label: 'Radial Ring' },
+    { id: 'bars', label: 'Equalizer' },
+    { id: 'mirror_bars', label: 'Bold Mirror' },
+    { id: 'wave_line', label: 'Fluid Wave' },
+    { id: 'dots', label: 'Dot Matrix' },
+    { id: 'spectrum', label: 'Spectrum' },
+    { id: 'progress_wave', label: 'Progress' },
+    { id: 'vinyl_spin', label: 'Vinyl Spin' },
+  ];
+
+  // All 14 Audiogram templates — ALL 14 now ship with real AI studio photography!
   const AG_TEMPLATES = [
-    { id: 'daily_cafe', label: 'Daily Cafe', icon: '☕', photo: false },
-    { id: 'vinyl_vibes', label: 'Vinyl Vibes', icon: '💿', photo: false },
-    { id: 'after_dark', label: 'After Dark', icon: '🌙', photo: false },
-    { id: 'studio_pulse', label: 'Studio Pulse', icon: '🎙️', photo: false },
-    { id: 'sunset_drive', label: 'Sunset Drive', icon: '🌇', photo: false },
-    { id: 'neon_city', label: 'Neon City', icon: '⚡', photo: false },
-    { id: 'forest_calm', label: 'Forest Calm', icon: '🌿', photo: false },
-    { id: 'ocean_wave', label: 'Ocean Wave', icon: '🌊', photo: false },
-    { id: 'golden_hour', label: 'Golden Hour', icon: '✨', photo: false },
+    { id: 'daily_cafe', label: 'Daily Cafe', icon: '☕', photo: true },
+    { id: 'vinyl_vibes', label: 'Vinyl Vibes', icon: '💿', photo: true },
+    { id: 'after_dark', label: 'After Dark', icon: '🌙', photo: true },
+    { id: 'studio_pulse', label: 'Studio Pulse', icon: '🎙️', photo: true },
+    { id: 'sunset_drive', label: 'Sunset Drive', icon: '🌇', photo: true },
+    { id: 'neon_city', label: 'Neon City', icon: '⚡', photo: true },
+    { id: 'forest_calm', label: 'Forest Calm', icon: '🌿', photo: true },
+    { id: 'ocean_wave', label: 'Ocean Wave', icon: '🌊', photo: true },
+    { id: 'golden_hour', label: 'Golden Hour', icon: '✨', photo: true },
     { id: 'retro_radio', label: 'Retro Radio', icon: '📻', photo: true },
     { id: 'stage_live', label: 'Stage Live', icon: '🎤', photo: true },
     { id: 'news_desk', label: 'News Desk', icon: '📺', photo: true },
@@ -201,6 +212,7 @@
 
     agTemplate: 'daily_cafe',
     agAspect: '1:1',
+    agWaveStyle: 'radial',
     agCaptions: true,
 
     bcdFormat: 'code128',   // code128 | ean13 | upca | code39 | ean8 | qr
@@ -324,6 +336,7 @@
 
     state.agTemplate = aiCfg.ag_template || 'daily_cafe';
     state.agAspect = aiCfg.ag_aspect || '1:1';
+    state.agWaveStyle = aiCfg.ag_wave_style || 'radial';
     state.agCaptions = aiCfg.ag_captions !== false;
 
     state.subBilingual = !!aiCfg.sub_bilingual;
@@ -749,10 +762,17 @@
     return `
       <div class="sp-field">
         <div class="sp-label-line">
-          <span class="sp-label">All 14 Templates (Same as Settings)</span>
-          <span class="sp-hint">Includes 5 AI Photos</span>
+          <span class="sp-label">All 14 Studio Templates</span>
+          <span class="sp-hint">Real AI Photography</span>
         </div>
         <div class="sp-ag-grid">${cards}</div>
+      </div>
+
+      <div class="sp-field">
+        <div class="sp-label">Waveform Style</div>
+        <div class="sp-seg">
+          ${AG_WAVE_STYLES.map(w => `<button type="button" class="sp-pill ${state.agWaveStyle === w.id ? 'active' : ''}" data-sp-set="agWaveStyle" data-val="${w.id}">${w.label}</button>`).join('')}
+        </div>
       </div>
 
       <div class="sp-field-row">
@@ -1093,14 +1113,14 @@
     } else if (state.mode === 'ai_audiogram') {
       aiCfg.ag_template = state.agTemplate;
       aiCfg.ag_aspect = state.agAspect;
+      aiCfg.ag_wave_style = state.agWaveStyle;
       aiCfg.ag_captions = state.agCaptions;
-      if (state.remember) {
-        await invoke('set_ai_highlight_config', {
-          agTemplate: state.agTemplate,
-          agAspect: state.agAspect,
-          agCaptions: state.agCaptions,
-        }).catch(() => {});
-      }
+      await invoke('set_ai_highlight_config', {
+        agTemplate: state.agTemplate,
+        agAspect: state.agAspect,
+        agWaveStyle: state.agWaveStyle,
+        agCaptions: state.agCaptions,
+      }).catch(() => {});
     } else if (state.mode === 'ai_subtitles') {
       const langObj = WORLD_LANGS.find(x => x.code === state.subLangCode) || WORLD_LANGS[0];
       aiCfg.sub_bilingual = state.subBilingual;
