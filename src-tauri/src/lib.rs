@@ -19,6 +19,24 @@ pub mod voice_studio;
 use tauri::Manager;
 use tauri_plugin_autostart::ManagerExt;
 
+/// Dynamically resize and center the floating radial window (e.g. expand to 820x580 for wide Audiogram Setup).
+#[tauri::command]
+fn set_radial_window_size_cmd(app: tauri::AppHandle, width: f64, height: f64) {
+    if let Some(w) = app.get_webview_window("radial") {
+        let mut target_w = width.clamp(480.0, 960.0);
+        let mut target_h = height.clamp(480.0, 720.0);
+        if let Ok(Some(mon)) = w.current_monitor().or_else(|_| w.primary_monitor()) {
+            let scale = mon.scale_factor();
+            let mon_w = mon.size().width as f64 / scale;
+            let mon_h = mon.size().height as f64 / scale;
+            target_w = target_w.min((mon_w - 40.0).max(480.0));
+            target_h = target_h.min((mon_h - 60.0).max(480.0));
+        }
+        let _ = w.set_size(tauri::Size::Logical(tauri::LogicalSize::new(target_w, target_h)));
+        let _ = w.center();
+    }
+}
+
 /// Show or restore the Settings window.
 /// If the window was minimized, restores it. If destroyed, recreates it.
 pub fn show_settings_window(app: &tauri::AppHandle) {
@@ -257,6 +275,7 @@ pub fn run() {
             convert_cmd::pick_file,
             convert_cmd::pick_dir,
             convert_cmd::pick_folder,
+            set_radial_window_size_cmd,
             config::get_config,
             config::set_enabled,
             config::set_trigger_key,

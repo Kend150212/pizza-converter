@@ -743,6 +743,280 @@
     `;
   }
 
+  const AG_PALETTES = {
+    daily_cafe: ['#f5c682', '#d98a46'],
+    vinyl_vibes: ['#ff6b4a', '#ffc456'],
+    after_dark: ['#fbcf6e', '#93c5fd'],
+    studio_pulse: ['#2dd4bf', '#38bdf8'],
+    sunset_drive: ['#ff7e5f', '#feb47b'],
+    neon_city: ['#ff4fd8', '#38bdf8'],
+    forest_calm: ['#4ade80', '#a7f3d0'],
+    ocean_wave: ['#38bdf8', '#7dd3fc'],
+    golden_hour: ['#f5c542', '#fde68a'],
+    retro_radio: ['#f5a648', '#d97706'],
+    stage_live: ['#fbbf24', '#f43f5e'],
+    news_desk: ['#38bdf8', '#ef4444'],
+    storybook_kids: ['#f472b6', '#facc15'],
+    chefs_table: ['#fb923c', '#fde047'],
+  };
+
+  let spAgRaf = 0;
+
+  function stopSpAgLiveLoop() {
+    if (spAgRaf) {
+      cancelAnimationFrame(spAgRaf);
+      spAgRaf = 0;
+    }
+  }
+
+  function startSpAgLiveLoop() {
+    if (spAgRaf) return;
+    const tick = (ms) => {
+      if (!window._setupPanelOpen || state.mode !== 'ai_audiogram') {
+        spAgRaf = 0;
+        return;
+      }
+      spAgRaf = requestAnimationFrame(tick);
+      const cv = document.getElementById('sp-ag-live-canvas');
+      if (!cv) return;
+      const rect = cv.getBoundingClientRect();
+      const w = Math.max(80, Math.round(rect.width));
+      const h = Math.max(60, Math.round(rect.height));
+      if (cv.width !== w || cv.height !== h) {
+        cv.width = w;
+        cv.height = h;
+      }
+      const ctx = cv.getContext('2d');
+      if (!ctx) return;
+      ctx.clearRect(0, 0, w, h);
+
+      // Subtle vignette scrim so waveform & title always pop over any photo
+      const vg = ctx.createRadialGradient(w / 2, h * 0.48, Math.min(w, h) * 0.08, w / 2, h / 2, Math.max(w, h) * 0.72);
+      vg.addColorStop(0, 'rgba(6,10,18,0.18)');
+      vg.addColorStop(1, 'rgba(6,10,18,0.62)');
+      ctx.fillStyle = vg;
+      ctx.fillRect(0, 0, w, h);
+
+      const [c1, c2] = AG_PALETTES[state.agTemplate] || ['#2dd4bf', '#38bdf8'];
+      const t = ms * 0.001;
+      const cx = w / 2, cy = h * 0.48;
+      const spanW = w * 0.78, x0 = (w - spanW) / 2;
+      const maxAmp = Math.min(w, h) * 0.175;
+      const ws = state.agWaveStyle || 'radial';
+      const prog = (t * 0.14) % 1.0;
+
+      // Top title pill
+      const tplObj = AG_TEMPLATES.find(x => x.id === state.agTemplate) || AG_TEMPLATES[0];
+      const titleTxt = tplObj.label.toUpperCase();
+      const tFs = Math.max(8, Math.round(Math.min(w, h) * 0.062));
+      ctx.font = `700 ${tFs}px -apple-system, Segoe UI, sans-serif`;
+      const tw = ctx.measureText(titleTxt).width;
+      const pPadX = 8, pH = tFs + 8;
+      const px0 = (w - (tw + pPadX * 2 + 8)) / 2;
+      const py0 = Math.max(7, h * 0.07);
+      ctx.fillStyle = 'rgba(10,14,24,0.66)';
+      ctx.strokeStyle = c1 + 'aa';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(px0, py0, tw + pPadX * 2 + 8, pH, pH / 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = c1;
+      ctx.beginPath();
+      ctx.arc(px0 + pPadX + 1, py0 + pH / 2, Math.max(2, tFs * 0.25), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(titleTxt, px0 + pPadX + 7, py0 + pH / 2 + 0.5);
+
+      // Playback progress bar
+      const pbY = h * 0.90;
+      ctx.fillStyle = 'rgba(255,255,255,0.24)';
+      ctx.beginPath();
+      ctx.roundRect(x0, pbY, spanW, 3, 2);
+      ctx.fill();
+      ctx.fillStyle = c1;
+      ctx.beginPath();
+      ctx.roundRect(x0, pbY, Math.max(4, spanW * prog), 3, 2);
+      ctx.fill();
+
+      // Optional caption preview line
+      if (state.agCaptions) {
+        const cFs = Math.max(7.5, Math.round(Math.min(w, h) * 0.048));
+        ctx.font = `600 ${cFs}px -apple-system, Segoe UI, sans-serif`;
+        const cTxt = '“Live animated captions…”';
+        const cw = ctx.measureText(cTxt).width;
+        const cY = h * 0.785;
+        ctx.fillStyle = 'rgba(0,0,0,0.58)';
+        ctx.beginPath();
+        ctx.roundRect((w - cw) / 2 - 6, cY - cFs * 0.72, cw + 12, cFs * 1.44, 4);
+        ctx.fill();
+        ctx.fillStyle = '#f8fafc';
+        ctx.textAlign = 'center';
+        ctx.fillText(cTxt, cx, cY + 0.5);
+        ctx.textAlign = 'left';
+      }
+
+      const grad = ctx.createLinearGradient(x0, cy, x0 + spanW, cy);
+      grad.addColorStop(0, c1);
+      grad.addColorStop(1, c2);
+
+      if (ws === 'radial' || ws === 'vinyl_spin') {
+        const baseR = Math.min(w, h) * 0.165;
+        const rms = 0.55 + 0.35 * Math.sin(t * 4.4);
+        const pulseR = baseR + rms * 3.5;
+        const rays = 44;
+        ctx.lineWidth = Math.max(1.6, Math.min(w, h) * 0.012);
+        ctx.lineCap = 'round';
+        for (let i = 0; i < rays; i++) {
+          const ang = (Math.PI * 2 * i) / rays - Math.PI / 2;
+          const v = 0.22 + 0.78 * Math.pow(Math.abs(Math.sin(i * 0.45 + t * 4.0) * Math.cos(i * 0.2 - t * 2.2)), 0.7);
+          const rl = 4 + v * Math.min(w, h) * 0.105;
+          ctx.strokeStyle = i % 2 === 0 ? c1 : c2;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(ang) * (pulseR + 3), cy + Math.sin(ang) * (pulseR + 3));
+          ctx.lineTo(cx + Math.cos(ang) * (pulseR + 3 + rl), cy + Math.sin(ang) * (pulseR + 3 + rl));
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.arc(cx, cy, baseR, 0, Math.PI * 2);
+        ctx.fillStyle = ws === 'vinyl_spin' ? '#0e1016' : 'rgba(10,14,24,0.7)';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = c1;
+        ctx.stroke();
+        if (ws === 'vinyl_spin') {
+          for (const f of [0.78, 0.62, 0.46]) {
+            ctx.beginPath();
+            ctx.arc(cx, cy, baseR * f, 0, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+            ctx.lineWidth = 0.8;
+            ctx.stroke();
+          }
+          ctx.beginPath();
+          ctx.arc(cx, cy, baseR * 0.34, 0, Math.PI * 2);
+          ctx.fillStyle = c1;
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(cx, cy, baseR * 0.08, 0, Math.PI * 2);
+          ctx.fillStyle = '#0c0e14';
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(cx, cy, baseR * 0.70, t * 2.4, t * 2.4 + 0.8);
+          ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.arc(cx, cy, baseR * (0.42 + rms * 0.12), 0, Math.PI * 2);
+          ctx.fillStyle = c1 + '55';
+          ctx.fill();
+        }
+      } else if (ws === 'wave_line') {
+        const rib = (freq, ph, col, lw, mul) => {
+          ctx.beginPath();
+          for (let i = 0; i <= 64; i++) {
+            const f = i / 64;
+            const env = Math.sin(f * Math.PI);
+            const y = cy + Math.sin(f * freq + ph) * maxAmp * mul * env * (0.55 + 0.45 * Math.sin(t * 3.4 + f * 4));
+            if (i === 0) ctx.moveTo(x0 + f * spanW, y);
+            else ctx.lineTo(x0 + f * spanW, y);
+          }
+          ctx.strokeStyle = col;
+          ctx.lineWidth = lw;
+          ctx.lineCap = 'round';
+          ctx.stroke();
+        };
+        ctx.save();
+        ctx.shadowBlur = 10;
+        ctx.shadowColor = c2;
+        rib(11, t * 4.8, c2, 2.4, 0.76);
+        ctx.shadowColor = c1;
+        rib(15, -t * 6.0, '#ffffff', 2.2, 0.94);
+        ctx.restore();
+      } else if (ws === 'dots') {
+        const n = 20;
+        for (let i = 0; i < n; i++) {
+          const f = i / (n - 1);
+          const v = 0.18 + 0.82 * Math.abs(Math.sin(f * 7.5 - t * 4.5));
+          const off = v * maxAmp * 0.78;
+          const px = x0 + f * spanW;
+          ctx.fillStyle = i % 2 === 0 ? c1 : c2;
+          ctx.beginPath();
+          ctx.arc(px, cy - off, 2.5, 0, Math.PI * 2);
+          ctx.arc(px, cy + off, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.75)';
+          ctx.beginPath();
+          ctx.arc(px, cy, 1.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (ws === 'progress_wave') {
+        const n = 34;
+        const bw = Math.max(2, spanW / (n * 1.9));
+        const step = spanW / n;
+        for (let i = 0; i < n; i++) {
+          const f = i / (n - 1);
+          const v = 0.25 + 0.72 * Math.abs(Math.sin(i * 0.55) * Math.cos(i * 0.22));
+          const bh = v * maxAmp * 1.38;
+          ctx.fillStyle = f <= prog ? grad : 'rgba(255,255,255,0.34)';
+          ctx.beginPath();
+          ctx.roundRect(x0 + i * step, cy - bh / 2, bw, bh, bw / 2);
+          ctx.fill();
+        }
+      } else if (ws === 'spectrum') {
+        const n = 24;
+        const bw = Math.max(2, spanW / (n * 1.7));
+        const step = spanW / n;
+        ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x0, cy);
+        ctx.lineTo(x0 + spanW, cy);
+        ctx.stroke();
+        for (let i = 0; i < n; i++) {
+          const v = 0.2 + 0.8 * Math.abs(Math.sin(i * 0.5 + t * 4.7));
+          const bu = v * maxAmp * 0.96;
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.roundRect(x0 + i * step, cy - bu, bw, bu - 1, 2);
+          ctx.fill();
+          ctx.fillStyle = c2 + '88';
+          ctx.beginPath();
+          ctx.roundRect(x0 + i * step, cy + 1, bw, bu * 0.45, 2);
+          ctx.fill();
+        }
+      } else if (ws === 'mirror_bars') {
+        const n = 15;
+        const bw = Math.max(4, spanW / (n * 1.85));
+        const step = spanW / n;
+        for (let i = 0; i < n; i++) {
+          const dc = Math.abs(i - (n - 1) / 2) / ((n - 1) / 2);
+          const v = (0.28 + 0.72 * Math.abs(Math.sin(i * 0.65 - t * 5.0))) * (1 - 0.3 * dc);
+          const bh = v * maxAmp * 1.75;
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.roundRect(x0 + i * step, cy - bh / 2, bw, bh, bw / 2);
+          ctx.fill();
+        }
+      } else {
+        const n = 23;
+        const bw = Math.max(2.5, spanW / (n * 1.85));
+        const step = spanW / n;
+        for (let i = 0; i < n; i++) {
+          const dc = Math.abs(i - (n - 1) / 2) / ((n - 1) / 2);
+          const v = (0.22 + 0.78 * Math.abs(Math.sin(i * 0.58 + t * 5.2))) * (1 - 0.25 * dc);
+          const bh = v * maxAmp * 1.6;
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.roundRect(x0 + i * step, cy - bh / 2, bw, bh, bw / 2);
+          ctx.fill();
+        }
+      }
+    };
+    spAgRaf = requestAnimationFrame(tick);
+  }
+
   function renderAudiogramBody() {
     const cards = AG_TEMPLATES.map(tpl => {
       const photoUrl = agPhotoCache[tpl.id];
@@ -758,36 +1032,57 @@
       `;
     }).join('');
 
+    const activePhoto = agPhotoCache[state.agTemplate];
+    const stageCls = state.agAspect === '9:16' ? 'asp-9-16' : (state.agAspect === '16:9' ? 'asp-16-9' : 'asp-1-1');
+    const stageBg = activePhoto ? `background-image:url('${activePhoto}');background-size:cover;background-position:center;` : '';
+    const wsObj = AG_WAVE_STYLES.find(w => w.id === state.agWaveStyle) || AG_WAVE_STYLES[0];
+    const tplObj = AG_TEMPLATES.find(t => t.id === state.agTemplate) || AG_TEMPLATES[0];
+
     return `
-      <div class="sp-field-row no-border">
-        <span class="sp-label">Aspect Ratio</span>
-        <div class="sp-seg">
-          ${[['1:1', '1:1 Square'], ['9:16', '9:16 Vertical'], ['16:9', '16:9 Wide']]
-            .map(([v, l]) => `<button type="button" class="sp-pill ${state.agAspect === v ? 'active' : ''}" data-sp-set="agAspect" data-val="${v}">${l}</button>`).join('')}
-        </div>
-      </div>
+      <div class="sp-ag-split">
+        <div class="sp-ag-left">
+          <div class="sp-field-row no-border">
+            <span class="sp-label">Aspect Ratio</span>
+            <div class="sp-seg">
+              ${[['1:1', '1:1 Square'], ['9:16', '9:16 Vertical'], ['16:9', '16:9 Wide']]
+                .map(([v, l]) => `<button type="button" class="sp-pill ${state.agAspect === v ? 'active' : ''}" data-sp-set="agAspect" data-val="${v}">${l}</button>`).join('')}
+            </div>
+          </div>
 
-      <div class="sp-field">
-        <div class="sp-label">Waveform Style</div>
-        <div class="sp-seg">
-          ${AG_WAVE_STYLES.map(w => `<button type="button" class="sp-pill ${state.agWaveStyle === w.id ? 'active' : ''}" data-sp-set="agWaveStyle" data-val="${w.id}">${w.label}</button>`).join('')}
-        </div>
-      </div>
+          <div class="sp-field">
+            <div class="sp-label">Waveform Style</div>
+            <div class="sp-seg">
+              ${AG_WAVE_STYLES.map(w => `<button type="button" class="sp-pill ${state.agWaveStyle === w.id ? 'active' : ''}" data-sp-set="agWaveStyle" data-val="${w.id}">${w.label}</button>`).join('')}
+            </div>
+          </div>
 
-      <div class="sp-field">
-        <div class="sp-label-line">
-          <span class="sp-label">Background Template</span>
-          <span class="sp-hint">14 Studio Photos</span>
-        </div>
-        <div class="sp-ag-grid">${cards}</div>
-      </div>
+          <div class="sp-field">
+            <div class="sp-label-line">
+              <span class="sp-label">Background Template</span>
+              <span class="sp-hint">14 Studio Photos</span>
+            </div>
+            <div class="sp-ag-grid">${cards}</div>
+          </div>
 
-      <div class="sp-field-row">
-        <div>
-          <div class="sp-label">Animated Subtitles</div>
-          <div class="sp-hint">Auto-transcribe speech onto video</div>
+          <div class="sp-field-row">
+            <div>
+              <div class="sp-label">Animated Subtitles</div>
+              <div class="sp-hint">Auto-transcribe speech onto video</div>
+            </div>
+            <button type="button" class="sp-toggle" data-sp-toggle="agCaptions" aria-pressed="${state.agCaptions ? 'true' : 'false'}"><span class="sp-knob"></span></button>
+          </div>
         </div>
-        <button type="button" class="sp-toggle" data-sp-toggle="agCaptions" aria-pressed="${state.agCaptions ? 'true' : 'false'}"><span class="sp-knob"></span></button>
+
+        <div class="sp-ag-right">
+          <div class="sp-ag-preview-head">
+            <span>● Live Preview</span>
+            <span>${esc(state.agAspect)}</span>
+          </div>
+          <div class="sp-ag-stage ${stageCls} sp-art-${state.agTemplate}" id="sp-ag-stage" style="${stageBg}">
+            <canvas class="sp-ag-stage-canvas" id="sp-ag-live-canvas"></canvas>
+          </div>
+          <div class="sp-ag-preview-meta">${esc(tplObj.label)} · ${esc(wsObj.label)}</div>
+        </div>
       </div>
     `;
   }
@@ -848,6 +1143,14 @@
             thumbEl.style.backgroundSize = 'cover';
             thumbEl.style.backgroundPosition = 'center';
           }
+          if (state.mode === 'ai_audiogram' && state.agTemplate === tpl.id) {
+            const stg = panelEl()?.querySelector('#sp-ag-stage');
+            if (stg) {
+              stg.style.backgroundImage = `url('${dataUrl}')`;
+              stg.style.backgroundSize = 'cover';
+              stg.style.backgroundPosition = 'center';
+            }
+          }
         }
       } catch (_) { }
     }
@@ -868,9 +1171,21 @@
     } catch (_) { }
   }
 
+  let _lastRadialWide = null;
+
+  function syncRadialSizeForMode(isWide) {
+    if (_lastRadialWide === isWide) return;
+    _lastRadialWide = isWide;
+    invoke('set_radial_window_size_cmd', isWide ? { width: 820, height: 580 } : { width: 560, height: 560 }).catch(() => {});
+  }
+
   function render() {
     const el = panelEl();
     if (!el) return;
+    const isWideAg = state.mode === 'ai_audiogram';
+    el.classList.toggle('sp-wide', isWideAg);
+    syncRadialSizeForMode(isWideAg);
+    if (!isWideAg) stopSpAgLiveLoop();
     const baseName = getFileBaseName();
     const audioOnly = isAudioFile();
     const imgOnly = isImageFile();
@@ -951,7 +1266,10 @@
         state.mode = btn.dataset.spTab;
         render();
         if (state.mode === 'ai_dubbing') refreshDubSidecar();
-        if (state.mode === 'ai_audiogram') ensureAudiogramPhotosLoaded();
+        if (state.mode === 'ai_audiogram') {
+      ensureAudiogramPhotosLoaded();
+      startSpAgLiveLoop();
+    }
       });
     });
 
@@ -959,7 +1277,10 @@
       btn.addEventListener('click', () => {
         state[btn.dataset.spSet] = btn.dataset.val;
         render();
-        if (state.mode === 'ai_audiogram') ensureAudiogramPhotosLoaded();
+        if (state.mode === 'ai_audiogram') {
+      ensureAudiogramPhotosLoaded();
+      startSpAgLiveLoop();
+    }
       });
     });
 
@@ -967,7 +1288,10 @@
       btn.addEventListener('click', () => {
         state[btn.dataset.spToggle] = !state[btn.dataset.spToggle];
         render();
-        if (state.mode === 'ai_audiogram') ensureAudiogramPhotosLoaded();
+        if (state.mode === 'ai_audiogram') {
+      ensureAudiogramPhotosLoaded();
+      startSpAgLiveLoop();
+    }
       });
     });
 
@@ -1048,7 +1372,10 @@
       invoke('hide_radial_cmd').catch(() => {});
     });
 
-    if (state.mode === 'ai_audiogram') ensureAudiogramPhotosLoaded();
+    if (state.mode === 'ai_audiogram') {
+      ensureAudiogramPhotosLoaded();
+      startSpAgLiveLoop();
+    }
   }
 
   async function persistDefaults() {
@@ -1248,8 +1575,13 @@
 
   window.closeAiSetupPanel = function () {
     const el = panelEl();
+    stopSpAgLiveLoop();
     window._setupPanelOpen = false;
-    if (el) el.classList.add('hidden');
+    if (el) {
+      el.classList.add('hidden');
+      el.classList.remove('sp-wide');
+    }
+    syncRadialSizeForMode(false);
     ['ring-in', 'ring-in-hi', 'ring-out', 'ring-out-hi', 'labels', 'accents', 'center', 'hint', 'smart-pill'].forEach(id => {
       document.getElementById(id)?.classList.remove('sp-dimmed');
     });
