@@ -606,45 +606,66 @@ def build_capcut_ass(
     else:
         all_words = normalize_words_from_segments(words_or_segments)
 
+    # Strictly sort & de-overlap consecutive words so two chunks NEVER render at the same time
+    all_words.sort(key=lambda w: (w["start"], w["end"]))
+    for _i in range(len(all_words) - 1):
+        if all_words[_i]["end"] > all_words[_i + 1]["start"]:
+            all_words[_i]["end"] = max(all_words[_i]["start"] + 0.04, all_words[_i + 1]["start"])
+
     max_w = spec["max_w_v"] if is_vertical else spec["max_w_h"]
     to_upper = spec["upper"]
     mode = spec.get("mode", "highlight")
     pop = spec.get("pop")
     events = []
+    chunks = list(_split_chunks(all_words, max_w))
 
-    for chunk in _split_chunks(all_words, max_w):
+    for c_idx, chunk in enumerate(chunks):
         em_tail = ""
+        em_tail_invis = ""
         if auto_emoji and sid not in ("minimal_box", "gold_luxury", "deep_diver"):
             em = _pick_emoji(chunk)
             if em:
-                em_tail = f" {{\\fs{int(font_size * 0.95)}}}{em}{{\\fs{font_size}}}"
+                em_fs = int(font_size * 0.95)
+                em_tail = f" {{\\fs{em_fs}}}{em}{{\\fs{font_size}}}"
+                # Transparent spacer with identical metrics so Layer-0 (CapBG) aligns pixel-exact with Layer-1 (CapFG)
+                em_tail_invis = f" {{\\fs{em_fs}\\1a&HFF&\\3a&HFF&\\4a&HFF&}}{em}{{\\fs{font_size}}}"
 
         def _fmt(txt):
             c = _clean_word(txt)
             return c.upper() if to_upper else c
 
-        # Chunk-level motion prefix for slide_up & fade
+        # Strictly clamp chunk end time to next chunk start so chunks NEVER overlap in time
         chunk_s = max(0.0, chunk[0]["start"])
-        chunk_e = max(chunk_s + 0.20, min(chunk[-1]["end"] + 0.16, chunk[-1]["start"] + 0.85))
+        next_chunk_s = max(0.0, chunks[c_idx + 1][0]["start"]) if c_idx + 1 < len(chunks) else None
+        chunk_e = max(chunk_s + 0.12, min(chunk[-1]["end"] + 0.12, chunk[-1]["start"] + 0.85))
+        if next_chunk_s is not None:
+            chunk_e = min(chunk_e, max(chunk_s + 0.04, next_chunk_s))
+        if chunk_e <= chunk_s:
+            continue
+
+        # ALWAYS include explicit \pos(x,y) (or \move) so libass NEVER auto-stacks CapBG above CapFG!
+        pos_tag = f"\\pos({pos_x},{pos_y})"
         if anim == "slide_up":
-            chunk_prefix = f"{{\\move({pos_x},{pos_y + 42},{pos_x},{pos_y},0,185)\\fad(110,70)}}"
-            chunk_cont_prefix = f"{{\\pos({pos_x},{pos_y})}}"
+            chunk_prefix = f"{{\\q2\\move({pos_x},{pos_y + 42},{pos_x},{pos_y},0,185)\\fad(110,70)}}"
+            chunk_cont_prefix = f"{{\\q2{pos_tag}}}"
         elif anim == "fade":
-            chunk_prefix = "{\\fad(180,140)}"
-            chunk_cont_prefix = ""
+            chunk_prefix = f"{{\\q2{pos_tag}\\fad(180,140)}}"
+            chunk_cont_prefix = f"{{\\q2{pos_tag}}}"
         else:
-            chunk_prefix = ""
-            chunk_cont_prefix = ""
+            chunk_prefix = f"{{\\q2{pos_tag}}}"
+            chunk_cont_prefix = f"{{\\q2{pos_tag}}}"
 
         if mode == "single":
             w = chunk[0]
             ws = max(0.0, w["start"])
-            we = min(w["end"] + 0.16, ws + 0.72)
-            if we <= ws + 0.04:
-                we = ws + 0.18
+            we = min(w["end"] + 0.12, ws + 0.72)
+            if next_chunk_s is not None:
+                we = min(we, next_chunk_s)
+            if we <= ws + 0.02:
+                continue
             tok = _fmt(w["word"])
             a_tag = _anim_tag(anim, spec, True)
-            p_pfx = chunk_prefix if anim in ("slide_up", "fade") else ""
+            p_pfx = chunk_prefix
             txt = f"{p_pfx}{{{a_tag}\\c{act_col}}}{tok}{em_tail}"
             events.append(f"Dialogue: 1,{format_ass_ts(ws)},{format_ass_ts(we)},CapFG,,0,0,0,,{txt}")
             continue
@@ -670,14 +691,19 @@ def build_capcut_ass(
             plain = " ".join(_fmt(w["word"]) for w in chunk)
             events.append(
                 f"Dialogue: 0,{format_ass_ts(chunk_s)},{format_ass_ts(chunk_e)},CapBG,,0,0,0,,"
-                f"{chunk_prefix}{{\\1a&HFF&\\3a{b_alpha}\\3c{b_col}\\xbord{pad_x}\\ybord{pad_y}}}{plain}"
+                f"{chunk_prefix}{{\\1a&HFF&\\3a{b_alpha}\\3c{b_col}\\xbord{pad_x}\\ybord{pad_y}}}{plain}{em_tail_invis}"
             )
 
         for idx_w, aw in enumerate(chunk):
             ws = max(0.0, aw["start"])
-            we = chunk[idx_w + 1]["start"] if idx_w + 1 < len(chunk) else min(aw["end"] + 0.16, ws + 0.85)
-            if we <= ws + 0.04:
-                we = ws + 0.16
+            if idx_w + 1 < len(chunk):
+                we = max(ws + 0.04, chunk[idx_w + 1]["start"])
+            else:
+                we = min(aw["end"] + 0.12, ws + 0.85, chunk_e)
+            if next_chunk_s is not None:
+                we = min(we, next_chunk_s)
+            if we <= ws + 0.02:
+                continue
 
             line_pfx = chunk_prefix if idx_w == 0 else chunk_cont_prefix
             fg_parts = []
@@ -728,11 +754,12 @@ def build_capcut_ass(
                             f"{{\\1c{spec['halo_col']}\\3c{spec['halo_col']}\\bord{max(4.0, spec.get('halo_bord', 7.0)*0.65):.1f}\\blur5\\3a&H85&\\1a&H60&}}{tok}"
                         )
 
+            em_here = em_tail if (anim != "typewriter" or idx_w == len(chunk) - 1) else ""
+            em_bg_here = em_tail_invis if (anim != "typewriter" or idx_w == len(chunk) - 1) else ""
             if layer0_kind in ("active_box", "neon_halo") and bg_parts:
                 events.append(
-                    f"Dialogue: 0,{format_ass_ts(ws)},{format_ass_ts(we)},CapBG,,0,0,0,,{line_pfx}{' '.join(bg_parts)}"
+                    f"Dialogue: 0,{format_ass_ts(ws)},{format_ass_ts(we)},CapBG,,0,0,0,,{line_pfx}{' '.join(bg_parts)}{em_bg_here}"
                 )
-            em_here = em_tail if (anim != "typewriter" or idx_w == len(chunk) - 1) else ""
             events.append(
                 f"Dialogue: 1,{format_ass_ts(ws)},{format_ass_ts(we)},CapFG,,0,0,0,,{line_pfx}{' '.join(fg_parts)}{em_here}"
             )
