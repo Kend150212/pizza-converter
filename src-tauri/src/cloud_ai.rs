@@ -74,11 +74,54 @@ pub fn default_model_for(provider: &str) -> &'static str {
         "openrouter" => "google/gemini-2.5-flash",
         "gemini" => "gemini-2.5-flash",
         "openai" => "gpt-4o-mini",
-        "claude" => "claude-3-5-sonnet-latest",
+        "claude" => "claude-sonnet-4-20250514",
         "deepseek" => "deepseek-chat",
         "elevenlabs" => "eleven_multilingual_v2",
         _ => "",
     }
+}
+
+/// Rank live `/models` entries returned by a provider and pick the best active chat model.
+fn pick_best_model_from_list(provider: &str, models: &[String]) -> String {
+    let bad = [
+        "embedding", "embed", "whisper", "tts", "dall-e", "image", "imagen",
+        "moderation", "realtime", "audio", "transcribe", "veo", "aqa", "bison",
+        "gecko", "robotics", "computer-use", "deep-research", "guard", "safety",
+        "claude-2", "claude-instant", "text-davinci", "babbage", "davinci",
+    ];
+    let filtered: Vec<&String> = models
+        .iter()
+        .filter(|m| {
+            let ml = m.to_lowercase();
+            !bad.iter().any(|b| ml.contains(b))
+        })
+        .collect();
+    let pool: Vec<&String> = if filtered.is_empty() {
+        models.iter().collect()
+    } else {
+        filtered
+    };
+    let pref = default_model_for(provider);
+    if !pref.is_empty() && pool.iter().any(|m| m.as_str() == pref) {
+        return pref.to_string();
+    }
+    let patterns: &[&str] = match provider {
+        "gemini" => &["gemini-2.5-flash", "gemini-2.0-flash", "gemini-3", "gemini-2.5-pro", "flash", "pro"],
+        "claude" => &["claude-sonnet-4", "claude-4", "claude-3-7-sonnet", "claude-3-5-sonnet", "sonnet", "haiku", "opus"],
+        "openai" => &["gpt-4.1-mini", "gpt-4o-mini", "gpt-5-mini", "gpt-4.1", "gpt-4o", "gpt-5", "o4-mini"],
+        "openrouter" => &["google/gemini-2.5-flash", "google/gemini-2", "anthropic/claude-sonnet-4", "openai/gpt-4o-mini", "flash", "sonnet"],
+        "meta" => &["muse-spark", "llama-4", "llama-3.3", "llama"],
+        "deepseek" => &["deepseek-chat", "deepseek-v3", "deepseek-reasoner", "deepseek"],
+        _ => &[],
+    };
+    for pat in patterns {
+        if let Some(hit) = pool.iter().find(|m| m.to_lowercase().contains(pat)) {
+            return (*hit).clone();
+        }
+    }
+    pool.first()
+        .map(|s| (*s).clone())
+        .unwrap_or_else(|| pref.to_string())
 }
 
 /// Base API endpoint URL for each supported provider.
@@ -1129,27 +1172,39 @@ pub fn cloud_ai_test(app: tauri::AppHandle, provider: String) -> Result<Value, S
             );
             if ok {
                 let models_val = res.get("models").cloned().unwrap_or_else(|| json!([]));
+                let model_list: Vec<String> = models_val
+                    .as_array()
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
                 let cur_model = eo
                     .get("model")
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .trim()
                     .to_string();
-                if cur_model.is_empty() {
-                    let fallback_m = default_model_for(&prov);
-                    let picked = models_val
-                        .as_array()
-                        .and_then(|arr| {
-                            if arr.iter().any(|x| x.as_str() == Some(fallback_m)) {
-                                Some(fallback_m.to_string())
-                            } else {
-                                arr.first()
-                                    .and_then(|x| x.as_str())
-                                    .map(|s| s.to_string())
-                            }
-                        })
-                        .unwrap_or_else(|| fallback_m.to_string());
+                let cur_is_retired = !cur_model.is_empty()
+                    && !model_list.is_empty()
+                    && prov != "elevenlabs"
+                    && !model_list.iter().any(|m| m == &cur_model);
+                if cur_model.is_empty() || cur_is_retired {
+                    let picked = if !model_list.is_empty() {
+                        pick_best_model_from_list(&prov, &model_list)
+                    } else {
+                        default_model_for(&prov).to_string()
+                    };
                     if !picked.is_empty() {
+                        if cur_is_retired && picked != cur_model {
+                            eo.insert(
+                                "note".into(),
+                                json!(format!(
+                                    "Model '{cur_model}' was retired by provider — auto-updated to '{picked}'."
+                                )),
+                            );
+                        }
                         eo.insert("model".into(), json!(picked));
                     }
                 }
@@ -1181,6 +1236,116 @@ pub fn cloud_ai_test(app: tauri::AppHandle, provider: String) -> Result<Value, S
     cfg.cloud_ai_providers_json = st.to_string();
     crate::config::save(&app, &cfg);
     Ok(cloud_ai_get_state(app))
+}
+
+/// Automatically refresh live `/models` lists for any saved provider whose cache is older than 24h,
+/// and replace retired/deprecated models with the best active model from the provider's live catalog.
+#[tauri::command(async)]
+pub fn cloud_ai_refresh_stale_models(app: tauri::AppHandle) -> Result<Value, String> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    const TTL_SECS: u64 = 86_400; // 24 hours
+
+    let cfg_snap = crate::config::load(&app);
+    let st_snap = providers_state(&cfg_snap);
+    let mut to_refresh: Vec<(String, String)> = Vec::new();
+
+    for p in PROVIDERS {
+        let Some(key) = secure_store::get(p) else {
+            continue;
+        };
+        let verified_at = st_snap
+            .get(*p)
+            .and_then(|e| e.get("verified_at"))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+        let model_empty = st_snap
+            .get(*p)
+            .and_then(|e| e.get("model"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .is_empty();
+        if model_empty || verified_at == 0 || now.saturating_sub(verified_at) >= TTL_SECS {
+            to_refresh.push(((*p).to_string(), key));
+        }
+    }
+
+    if to_refresh.is_empty() {
+        return Ok(json!({ "refreshed": 0, "state": cloud_ai_get_state(app) }));
+    }
+
+    let mut refreshed_count: usize = 0;
+    let mut cfg = crate::config::load(&app);
+    let mut st = providers_state(&cfg);
+    if !st.is_object() {
+        st = json!({});
+    }
+
+    for (prov, key) in to_refresh {
+        let Ok(res) = run_helper(&json!({ "action": "test", "provider": prov, "key": key })) else {
+            continue;
+        };
+        let ok = res.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+        if let Some(o) = st.as_object_mut() {
+            let e = o.entry(prov.clone()).or_insert_with(|| json!({}));
+            if let Some(eo) = e.as_object_mut() {
+                if ok {
+                    let models_val = res.get("models").cloned().unwrap_or_else(|| json!([]));
+                    let model_list: Vec<String> = models_val
+                        .as_array()
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let cur_model = eo
+                        .get("model")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+                    let cur_is_retired = !cur_model.is_empty()
+                        && !model_list.is_empty()
+                        && prov != "elevenlabs"
+                        && !model_list.iter().any(|m| m == &cur_model);
+                    if cur_model.is_empty() || cur_is_retired {
+                        let picked = if !model_list.is_empty() {
+                            pick_best_model_from_list(&prov, &model_list)
+                        } else {
+                            default_model_for(&prov).to_string()
+                        };
+                        if !picked.is_empty() {
+                            if cur_is_retired && picked != cur_model {
+                                eo.insert(
+                                    "note".into(),
+                                    json!(format!(
+                                        "Model '{cur_model}' was retired — auto-updated to '{picked}'."
+                                    )),
+                                );
+                            }
+                            eo.insert("model".into(), json!(picked));
+                        }
+                    }
+                    eo.insert("models".into(), models_val);
+                    eo.insert("verified".into(), json!(true));
+                    eo.insert("error".into(), json!(""));
+                    eo.insert("verified_at".into(), json!(now));
+                    refreshed_count += 1;
+                } else {
+                    // Stamp verified_at so a bad/offline key doesn't spam retries on every tab open
+                    eo.insert("verified_at".into(), json!(now));
+                }
+            }
+        }
+    }
+
+    cfg.cloud_ai_providers_json = st.to_string();
+    crate::config::save(&app, &cfg);
+    Ok(json!({ "refreshed": refreshed_count, "state": cloud_ai_get_state(app) }))
 }
 
 /// Saves the feature catalog (feature id -> { enabled, provider, options }),

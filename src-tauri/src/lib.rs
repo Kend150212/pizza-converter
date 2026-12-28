@@ -275,6 +275,7 @@ pub fn run() {
             cloud_ai::cloud_ai_save_key,
             cloud_ai::cloud_ai_set_model,
             cloud_ai::cloud_ai_test,
+            cloud_ai::cloud_ai_refresh_stale_models,
             cloud_ai::cloud_ai_set_features,
             cloud_ai::cloud_ai_try_prompt,
             config::set_design_trigger_key,

@@ -252,9 +252,65 @@ def _default_model_for(provider: str) -> str:
         "openrouter": "google/gemini-2.5-flash",
         "gemini": "gemini-2.5-flash",
         "openai": "gpt-4o-mini",
-        "claude": "claude-3-5-sonnet-latest",
+        "claude": "claude-sonnet-4-20250514",
         "deepseek": "deepseek-chat",
     }.get((provider or "").lower().strip(), "")
+
+
+_LIVE_MODEL_CACHE = {}
+
+
+def _fetch_and_pick_live_model(provider: str, api_key: str, base_url: str, exclude_model: str = ""):
+    """Query live `/models` endpoint on HTTP 404 (retired model) and return best active replacement."""
+    cache_key = (provider, exclude_model)
+    if cache_key in _LIVE_MODEL_CACHE:
+        return _LIVE_MODEL_CACHE[cache_key]
+    models = []
+    try:
+        if provider == "gemini":
+            code, j = _http_json("GET", "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", {"x-goog-api-key": api_key}, timeout=15)
+            if code == 200 and isinstance(j, dict):
+                for m in j.get("models") or []:
+                    methods = m.get("supportedGenerationMethods") or []
+                    name = str(m.get("name") or "").replace("models/", "")
+                    if name and ("generateContent" in methods or not methods):
+                        models.append(name)
+        elif provider == "claude":
+            code, j = _http_json("GET", "https://api.anthropic.com/v1/models?limit=100", {"x-api-key": api_key, "anthropic-version": "2023-06-01"}, timeout=15)
+            if code == 200 and isinstance(j, dict):
+                models = [str(m.get("id")) for m in (j.get("data") or []) if isinstance(m, dict) and m.get("id")]
+        elif provider == "openrouter":
+            code, j = _http_json("GET", "https://openrouter.ai/api/v1/models", timeout=15)
+            if code == 200 and isinstance(j, dict):
+                models = [str(m.get("id")) for m in (j.get("data") or []) if isinstance(m, dict) and m.get("id")]
+        else:
+            ep = (base_url or OPENAI_COMPAT_BASE.get(provider, "")).rstrip("/")
+            if ep:
+                code, j = _http_json("GET", ep + "/models", {"Authorization": f"Bearer {api_key}"}, timeout=15)
+                if code == 200 and isinstance(j, dict):
+                    models = [str(m.get("id")) for m in (j.get("data") or j.get("models") or []) if isinstance(m, dict) and m.get("id")]
+    except Exception as _e:
+        sys.stderr.write(f"[WARN] live model lookup failed ({provider}): {_e}\n")
+    bad = ("embedding", "embed", "whisper", "tts", "dall-e", "image", "imagen", "moderation", "realtime", "audio", "transcribe", "veo", "aqa", "claude-2", "claude-instant")
+    cands = [m for m in models if m != exclude_model and not any(b in m.lower() for b in bad)]
+    picked = None
+    patterns = {
+        "gemini": ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-3", "gemini-2.5-pro", "flash", "pro"),
+        "claude": ("claude-sonnet-4", "claude-4", "claude-3-7-sonnet", "claude-3-5-sonnet", "sonnet", "haiku"),
+        "openai": ("gpt-4.1-mini", "gpt-4o-mini", "gpt-5-mini", "gpt-4.1", "gpt-4o", "gpt-5"),
+        "openrouter": ("google/gemini-2.5-flash", "google/gemini-2", "anthropic/claude-sonnet-4", "openai/gpt-4o-mini", "flash"),
+        "meta": ("muse-spark", "llama-4", "llama-3.3", "llama"),
+        "deepseek": ("deepseek-chat", "deepseek-v3", "deepseek-reasoner"),
+    }.get(provider, ())
+    for pat in patterns:
+        hit = next((m for m in cands if pat in m.lower()), None)
+        if hit:
+            picked = hit
+            break
+    if not picked and cands:
+        picked = cands[0]
+    _LIVE_MODEL_CACHE[cache_key] = picked
+    return picked
 
 
 def _iter_provider_targets(ai_cfg: dict, require_vision: bool = False):
@@ -469,12 +525,14 @@ def call_llm_text(
     eff_max_tok = int(max_tokens or ai_cfg.get("max_tokens") or 4096)
 
     for prov, key, base_url, model in targets:
+        cur_model = model
+        healed_once = False
         for attempt in range(2):
             txt, status = _call_single_provider(
                 prov,
                 key,
                 base_url,
-                model,
+                cur_model,
                 sys_full,
                 prompt,
                 images_b64,
@@ -487,6 +545,15 @@ def call_llm_text(
                 return txt
             if status in (401, 403):
                 # Invalid key for this provider — fail over immediately to next Vault provider
+                break
+            if status == 404 and not healed_once:
+                # Model may have been retired/deprecated — auto-discover live replacement once!
+                healed_once = True
+                alt_model = _fetch_and_pick_live_model(prov, key, base_url, exclude_model=cur_model)
+                if alt_model and alt_model != cur_model:
+                    sys.stderr.write(f"[INFO] Cloud AI ({prov}): '{cur_model}' returned 404 — auto-switching to '{alt_model}'.\n")
+                    cur_model = alt_model
+                    continue
                 break
             if status in (0, 408, 429, 500, 502, 503, 504) and attempt == 0:
                 time.sleep(1.2)

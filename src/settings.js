@@ -6241,11 +6241,18 @@ window.addEventListener('resize', function () { if (bcEdCtx) renderBcEditor(bcEd
     });
   }
 
-  // Initial load from Rust backend
+  // Initial load from Rust backend + non-blocking 24h auto-refresh of live model catalogs
   invoke('cloud_ai_get_state')
     .then(st => {
       if (st) caiState = st;
       renderAllCloudAi();
+      return invoke('cloud_ai_refresh_stale_models');
+    })
+    .then(res => {
+      if (res && res.refreshed > 0 && res.state) {
+        caiState = res.state;
+        renderAllCloudAi();
+      }
     })
     .catch(err => console.warn('cloud_ai_get_state init:', err));
 })();
